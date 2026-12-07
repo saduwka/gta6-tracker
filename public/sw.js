@@ -1,5 +1,5 @@
 // Offline support: app shell is precached, map tiles and fonts are cached as you view them.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL = `shell-${VERSION}`;
 const TILES = 'tiles';
 const FONTS = 'fonts';

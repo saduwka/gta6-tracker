@@ -465,27 +465,52 @@ const mq = matchMedia('(max-width:820px)');
 function setPanel(st) { S.panel = st; const p = $('#panel'); p.classList.toggle('collapsed', st === 'collapsed'); p.classList.toggle('expanded', st === 'expanded'); save(); setTimeout(() => map.invalidateSize(), 260); }
 function collapseOnMobile() { if (mq.matches) setPanel('collapsed'); }
 const SHEET_ORDER = ['collapsed', 'normal', 'expanded'];
-let drag = null;
-$('#sheetHandle').addEventListener('pointerdown', e => {
-  const p = $('#panel');
-  drag = { y: e.clientY, h: p.offsetHeight, moved: false };
-  p.classList.add('dragging'); e.currentTarget.setPointerCapture(e.pointerId);
-});
-$('#sheetHandle').addEventListener('pointermove', e => {
+// Bottom sheet: drag from the handle or the tab row; pull down from the top of a list to lower it.
+let drag = null, swallowClick = false, lastTouch = 0;
+function sheetStart(y, fromHeader, pane) { drag = { y, h: $('#panel').offsetHeight, header: fromHeader, pane, mode: fromHeader ? 'maybe' : 'wait', dy: 0 }; }
+function sheetMove(y, e) {
   if (!drag) return;
-  const dy = e.clientY - drag.y;
-  if (Math.abs(dy) > 6) drag.moved = true;
-  if (drag.moved) $('#panel').style.height = Math.max(60, drag.h - dy) + 'px';
-});
-$('#sheetHandle').addEventListener('pointerup', e => {
+  const dy = drag.dy = y - drag.y;
+  if (drag.mode === 'wait') {
+    if (Math.abs(dy) < 6) return;
+    drag.mode = dy > 0 && (!drag.pane || drag.pane.scrollTop <= 0) ? 'drag' : 'scroll';
+    if (drag.mode === 'drag') drag.y = y, drag.dy = 0;
+  }
+  if (drag.mode === 'maybe' && Math.abs(dy) >= 6) drag.mode = 'drag';
+  if (drag.mode !== 'drag') return;
+  e && e.cancelable && e.preventDefault();
+  const p = $('#panel'); p.classList.add('dragging');
+  p.style.height = Math.max(60, Math.min(innerHeight * 0.9, drag.h - drag.dy)) + 'px';
+}
+function sheetEnd(tapTarget) {
   if (!drag) return;
-  const p = $('#panel'), dy = e.clientY - drag.y, i = SHEET_ORDER.indexOf(S.panel);
-  p.classList.remove('dragging'); p.style.height = '';
-  if (!drag.moved) setPanel(SHEET_ORDER[(i + 1) % 3]);
-  else setPanel(SHEET_ORDER[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1) * (Math.abs(dy) > 160 ? 2 : 1)))]);
-  drag = null;
+  const p = $('#panel'), i = SHEET_ORDER.indexOf(S.panel), { mode, dy } = drag;
+  drag = null; p.classList.remove('dragging'); p.style.height = '';
+  if (mode === 'drag') {
+    swallowClick = true; setTimeout(() => swallowClick = false, 350);
+    if (Math.abs(dy) > 30) setPanel(SHEET_ORDER[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1) * (Math.abs(dy) > 220 ? 2 : 1)))]);
+  } else if (mode === 'maybe' && tapTarget && tapTarget.closest('.sheet-handle')) setPanel(SHEET_ORDER[(i + 1) % 3]);
+}
+const panelEl = $('#panel');
+$('#sheetHandle').addEventListener('click', e => { if (e.detail === 0) setPanel(SHEET_ORDER[(SHEET_ORDER.indexOf(S.panel) + 1) % 3]); });
+panelEl.addEventListener('touchstart', e => {
+  lastTouch = Date.now();
+  if (!mq.matches || e.touches.length > 1) return;
+  const t = e.target, header = !!t.closest('.sheet-handle, .tabs');
+  const pane = t.closest('.tabpane');
+  if (header || pane) sheetStart(e.touches[0].clientY, header, pane);
+}, { passive: true });
+panelEl.addEventListener('touchmove', e => sheetMove(e.touches[0].clientY, e), { passive: false });
+panelEl.addEventListener('touchend', e => sheetEnd(e.target));
+panelEl.addEventListener('touchcancel', () => sheetEnd(null));
+panelEl.addEventListener('click', e => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+// mouse (desktop browser at phone width)
+panelEl.addEventListener('mousedown', e => {
+  if (!mq.matches || Date.now() - lastTouch < 1000 || !e.target.closest('.sheet-handle, .tabs')) return;
+  sheetStart(e.clientY, true, null);
+  const mm = ev => sheetMove(ev.clientY, ev), mu = ev => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); sheetEnd(ev.target); };
+  addEventListener('mousemove', mm); addEventListener('mouseup', mu);
 });
-$('#sheetHandle').addEventListener('pointercancel', () => { if (drag) { $('#panel').classList.remove('dragging'); $('#panel').style.height = ''; drag = null; } });
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js');
 function fitHeader() { document.documentElement.style.setProperty('--hdr', document.querySelector('.top').offsetHeight + 'px'); map.invalidateSize(); }
 addEventListener('resize', fitHeader);

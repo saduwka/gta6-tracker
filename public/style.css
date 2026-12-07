@@ -182,7 +182,8 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
   .top{padding-top:max(8px,env(safe-area-inset-top));padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
   .panel{padding-bottom:env(safe-area-inset-bottom)}
   .panel.collapsed{height:calc(94px + env(safe-area-inset-bottom))}
-  .sheet-handle{width:100%;padding:10px 0 8px;touch-action:none}
+  .sheet-handle{width:100%;padding:12px 0 10px;touch-action:none}
+  .tabs{touch-action:none}
   .panel.dragging{transition:none}
   .toast{bottom:calc(24px + env(safe-area-inset-bottom))}
   input,textarea{font-size:16px}
