@@ -76,15 +76,15 @@ let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2200); }
 
 // ---------- map ----------
-const map = L.map('map', { crs: L.CRS.Simple, minZoom: -1, maxZoom: 7, zoomSnap: 0.5, preferCanvas: true, attributionControl: false, zoomControl: true, maxBoundsViscosity: 0.8 });
-map.setMaxBounds([[-1180, -160], [160, 1180]]);
+const map = L.map('map', { crs: L.CRS.Simple, minZoom: -2, maxZoom: 7, zoomSnap: 0.5, preferCanvas: true, attributionControl: false, zoomControl: true, maxBoundsViscosity: 0.8 });
+map.setMaxBounds([[-1600, -600], [600, 1600]]);
 L.control.attribution({ position: 'topright', prefix: false }).addTo(map);
 const renderer = L.canvas({ padding: 0.3, tolerance: 7 });
 let tiles;
 function setTiles() {
   if (tiles) map.removeLayer(tiles);
   tiles = L.tileLayer(`${TILE_BASE}/tiles/${S.style}/{z}/{z},{y},{x}.webp`, {
-    tileSize: 256, maxNativeZoom: 5, minNativeZoom: 0, minZoom: -1, maxZoom: 7, noWrap: true, bounds: [[-1024, 0], [0, 1024]],
+    tileSize: 256, maxNativeZoom: 5, minNativeZoom: 0, minZoom: -2, maxZoom: 7, noWrap: true, bounds: [[-1024, 0], [0, 1024]],
     attribution: 'Карта и метки: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>',
   }).addTo(map);
   document.getElementById('map').style.background = S.style === 'day' ? '#2f90b0' : '#0f1a2b';
