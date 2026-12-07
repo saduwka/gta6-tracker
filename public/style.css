@@ -196,3 +196,28 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
 .ver span{white-space:nowrap}
 .upd{position:fixed;left:50%;top:calc(var(--hdr,60px) + 10px);transform:translateX(-50%);z-index:2500;display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px;border-radius:999px;background:var(--surface);border:1px solid var(--line-2);box-shadow:0 10px 30px rgba(0,0,0,.5);font-weight:600;white-space:nowrap}
 .upd .btn{height:34px;border-radius:999px}
+
+/* phone header: brand, progress and buttons on one line, search below */
+@media (max-width:820px){
+  .top{gap:8px}
+  .brand{flex:0 1 auto;min-width:0}
+  .brand-title{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .overall{gap:6px;padding:3px 9px 3px 3px;flex:none}
+  .ring{width:28px;height:28px}
+  .overall-txt b{font-size:13px}
+  .overall-txt span{font-size:11px}
+  .actions{gap:6px;flex:none}
+  .actions .btn,.actions .btn.primary{width:36px;height:36px;padding:0}
+}
+@media (max-width:360px){
+  .brand-title{font-size:14px}
+  .actions .btn,.actions .btn.primary{width:34px;height:34px}
+}
+@media (max-width:820px){
+  .panel.collapsed .tabpane{display:none}
+  .panel.collapsed{height:auto}
+}
+@media (max-width:340px){
+  .overall-txt span{display:none}
+  .brand-title{font-size:13px}
+}
