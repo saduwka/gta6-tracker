@@ -68,16 +68,21 @@ const PIN_COLORS = ['#ff4f8b', '#ffb547', '#5be39b', '#4cc9f0', '#c77dff', '#fff
 const defaults = () => ({ found: {}, notes: {}, hidden: CATS.filter(c => !TRACKED.has(c.group) || c.key === 'event').map(c => c.key), hideFound: false, pins: [], tasks: [], style: 'night', panel: 'normal' });
 let S = defaults();
 const PROFILE = 'main';
+const LS_KEY = 'gta6-tracker:' + PROFILE;
 const API = (() => {
   const raw = window.__API_BASE__ || '';
-  if (raw.startsWith('__PORT_')) return ''; // self-hosted: API lives on the same origin
+  if (raw.startsWith('__PORT_')) return location.hostname.endsWith('github.io') ? null : ''; // Pages: no backend, keep progress in the browser
   return raw.replace(/\/$/, '');
 })();
 let saveT, saving = false, dirty = false, ready = false;
 function save() {
   if (!ready) return; dirty = true; clearTimeout(saveT); saveT = setTimeout(flush, 500); setSync('pending'); }
 async function flush() {
-  if (API === null) { setSync('offline'); return; }
+  if (API === null) {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(S)); dirty = false; setSync('local'); }
+    catch { setSync('offline'); }
+    return;
+  }
   if (saving) { saveT = setTimeout(flush, 300); return; }
   saving = true; dirty = false;
   try {
@@ -88,7 +93,10 @@ async function flush() {
   finally { saving = false; }
 }
 async function loadState() {
-  if (API === null) { setSync('offline'); return; }
+  if (API === null) {
+    try { const saved = JSON.parse(localStorage.getItem(LS_KEY)); if (saved) S = Object.assign(defaults(), saved); } catch {}
+    ready = true; setSync('local'); return;
+  }
   try {
     const r = await fetch(`${API}/api/state/${PROFILE}`);
     const j = await r.json();
@@ -99,7 +107,7 @@ async function loadState() {
 function setSync(st) {
   const el = document.getElementById('sync'); if (!el) return;
   el.dataset.st = st;
-  el.title = { ok: 'Прогресс сохранён', pending: 'Сохраняю…', error: 'Нет связи с сервером, повторю попытку', offline: 'Сервер недоступен: прогресс не сохранится, скачайте копию' }[st];
+  el.title = { ok: 'Прогресс сохранён', pending: 'Сохраняю…', error: 'Нет связи с сервером, повторю попытку', local: 'Прогресс хранится в этом браузере. Для переноса на другое устройство — экспорт и импорт', offline: 'Сервер недоступен: прогресс не сохранится, скачайте копию' }[st];
 }
 addEventListener('beforeunload', e => { if (dirty) { flush(); e.preventDefault(); } });
 
