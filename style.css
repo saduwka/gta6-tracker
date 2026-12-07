@@ -1,3 +1,4 @@
+[hidden]{display:none!important}
 :root{
   --bg:#0b0d12;--surface:#12151c;--surface-2:#181c25;--line:#242a37;--line-2:#2f3646;
   --text:#e9ebf1;--muted:#8d93a5;--faint:#5d6375;
@@ -166,3 +167,5 @@ a{color:var(--sun)}
   .addmode{top:10px;font-size:13px}
   .leaflet-popup-content{width:240px!important}
 }
+
+#map.far .dist-label{display:none}

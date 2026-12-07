@@ -65,7 +65,7 @@ const CAT = Object.fromEntries(CATS.map(c => [c.key, c]));
 const PIN_COLORS = ['#ff4f8b', '#ffb547', '#5be39b', '#4cc9f0', '#c77dff', '#ffffff'];
 
 // ---------- state ----------
-const defaults = () => ({ found: {}, notes: {}, hidden: CATS.filter(c => !TRACKED.has(c.group)).map(c => c.key), hideFound: false, pins: [], tasks: [], style: 'night', panel: 'normal' });
+const defaults = () => ({ found: {}, notes: {}, hidden: CATS.filter(c => !TRACKED.has(c.group) || c.key === 'event').map(c => c.key), hideFound: false, pins: [], tasks: [], style: 'night', panel: 'normal' });
 let S;
 try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { S = defaults(); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Не удалось сохранить: память браузера заполнена'); } };
@@ -76,14 +76,15 @@ let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2200); }
 
 // ---------- map ----------
-const map = L.map('map', { crs: L.CRS.Simple, minZoom: 0, maxZoom: 7, zoomSnap: 0.5, preferCanvas: true, attributionControl: true, zoomControl: true, maxBoundsViscosity: 0.8 });
+const map = L.map('map', { crs: L.CRS.Simple, minZoom: -1, maxZoom: 7, zoomSnap: 0.5, preferCanvas: true, attributionControl: false, zoomControl: true, maxBoundsViscosity: 0.8 });
 map.setMaxBounds([[-1180, -160], [160, 1180]]);
+L.control.attribution({ position: 'topright', prefix: false }).addTo(map);
 const renderer = L.canvas({ padding: 0.3, tolerance: 7 });
 let tiles;
 function setTiles() {
   if (tiles) map.removeLayer(tiles);
   tiles = L.tileLayer(`${TILE_BASE}/tiles/${S.style}/{z}/{z},{y},{x}.webp`, {
-    tileSize: 256, maxNativeZoom: 5, minNativeZoom: 0, noWrap: true, bounds: [[-1024, 0], [0, 1024]],
+    tileSize: 256, maxNativeZoom: 5, minNativeZoom: 0, minZoom: -1, maxZoom: 7, noWrap: true, bounds: [[-1024, 0], [0, 1024]],
     attribution: 'Карта и метки: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>',
   }).addTo(map);
   document.getElementById('map').style.background = S.style === 'day' ? '#2f90b0' : '#0f1a2b';
@@ -98,9 +99,10 @@ let LOC = [], byId = {}, totals = {};
 function styleFor(loc) {
   const c = CAT[loc.k] || CAT.other;
   const f = !!S.found[loc.id];
+  const z = map.getZoom(), r = z < 1.5 ? 3 : z < 2.5 ? 4 : z < 3.5 ? 5 : 6.5;
   return f
-    ? { radius: 5, color: '#0b0d12', weight: 1, fillColor: '#6b7180', fillOpacity: .55, opacity: .6 }
-    : { radius: 6, color: '#0b0d12', weight: 1.5, fillColor: c.color, fillOpacity: .95, opacity: 1 };
+    ? { radius: r - 1, color: '#0b0d12', weight: 1, fillColor: '#6b7180', fillOpacity: .55, opacity: .6 }
+    : { radius: r, color: '#0b0d12', weight: z < 2.5 ? 1 : 1.5, fillColor: c.color, fillOpacity: .95, opacity: 1 };
 }
 
 function buildMarkers() {
@@ -108,7 +110,7 @@ function buildMarkers() {
   for (const loc of LOC) {
     const m = L.circleMarker(ll(loc.x, loc.y), Object.assign({ renderer, bubblingMouseEvents: false }, styleFor(loc)));
     m._loc = loc;
-    m.on('click', () => openLoc(loc.id, false));
+    m.on('click', e => adding ? placePinAt(e.latlng) : openLoc(loc.id, false));
     markers[loc.id] = m;
     (layers[loc.k] || layers.other).addLayer(m);
   }
@@ -131,6 +133,9 @@ function applyVisibility() {
     if (want && !has) lg.addLayer(m); else if (!want && has) lg.removeLayer(m);
   }
 }
+
+let lastR;
+map.on('zoomend', () => { document.getElementById('map').classList.toggle('far', map.getZoom() < 1.5); const z = map.getZoom(), r = z < 1.5 ? 3 : z < 2.5 ? 4 : z < 3.5 ? 5 : 6.5; if (r === lastR) return; lastR = r; for (const l of LOC) markers[l.id].setStyle(styleFor(l)); });
 
 // district labels
 fetch('data/districts.min.json').then(r => r.json()).then(ds => {
@@ -240,7 +245,7 @@ function renderStats() {
   let T = 0, F = 0;
   for (const c of CATS) if (TRACKED.has(c.group)) { T += totals[c.key] || 0; F += fc[c.key] || 0; }
   const pct = T ? F / T * 100 : 0;
-  $('#overallPct').textContent = (pct < 10 && pct > 0 ? pct.toFixed(1) : Math.round(pct)) + '%';
+  $('#overallPct').textContent = (pct === 0 ? 0 : pct < 1 ? pct.toFixed(2) : pct < 10 ? pct.toFixed(1) : Math.round(pct)) + '%';
   $('#overallCnt').textContent = `${F} / ${T}`;
   $('#ringFg').style.strokeDashoffset = 97.4 * (1 - pct / 100);
   renderGroups();
@@ -319,15 +324,15 @@ function setAdding(on) {
 }
 $('#addPinBtn').onclick = () => setAdding(!adding);
 $('#cancelAdd').onclick = () => setAdding(false);
-map.on('click', e => {
-  if (!adding) return;
+map.on('click', e => { if (adding) placePinAt(e.latlng); });
+function placePinAt(latlng) {
   setAdding(false);
-  pendingLatLng = e.latlng; editing = null;
+  pendingLatLng = latlng; editing = null;
   $('#pinModalTitle').textContent = 'Новая метка';
   $('#pinName').value = ''; $('#pinNote').value = ''; $('#pinDelete').hidden = true;
   pinColor = PIN_COLORS[0]; markColor();
   $('#pinModal').hidden = false; setTimeout(() => $('#pinName').focus(), 50);
-});
+}
 function editPin(id) {
   const p = S.pins.find(x => x.id === id); if (!p) return;
   editing = id; map.closePopup();
