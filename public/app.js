@@ -464,9 +464,32 @@ $('#styleBtn').onclick = () => { S.style = S.style === 'night' ? 'day' : 'night'
 const mq = matchMedia('(max-width:820px)');
 function setPanel(st) { S.panel = st; const p = $('#panel'); p.classList.toggle('collapsed', st === 'collapsed'); p.classList.toggle('expanded', st === 'expanded'); save(); setTimeout(() => map.invalidateSize(), 260); }
 function collapseOnMobile() { if (mq.matches) setPanel('collapsed'); }
-$('#sheetHandle').onclick = () => setPanel(S.panel === 'collapsed' ? 'normal' : S.panel === 'normal' ? 'expanded' : 'collapsed');
+const SHEET_ORDER = ['collapsed', 'normal', 'expanded'];
+let drag = null;
+$('#sheetHandle').addEventListener('pointerdown', e => {
+  const p = $('#panel');
+  drag = { y: e.clientY, h: p.offsetHeight, moved: false };
+  p.classList.add('dragging'); e.currentTarget.setPointerCapture(e.pointerId);
+});
+$('#sheetHandle').addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dy = e.clientY - drag.y;
+  if (Math.abs(dy) > 6) drag.moved = true;
+  if (drag.moved) $('#panel').style.height = Math.max(60, drag.h - dy) + 'px';
+});
+$('#sheetHandle').addEventListener('pointerup', e => {
+  if (!drag) return;
+  const p = $('#panel'), dy = e.clientY - drag.y, i = SHEET_ORDER.indexOf(S.panel);
+  p.classList.remove('dragging'); p.style.height = '';
+  if (!drag.moved) setPanel(SHEET_ORDER[(i + 1) % 3]);
+  else setPanel(SHEET_ORDER[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1) * (Math.abs(dy) > 160 ? 2 : 1)))]);
+  drag = null;
+});
+$('#sheetHandle').addEventListener('pointercancel', () => { if (drag) { $('#panel').classList.remove('dragging'); $('#panel').style.height = ''; drag = null; } });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js');
 function fitHeader() { document.documentElement.style.setProperty('--hdr', document.querySelector('.top').offsetHeight + 'px'); map.invalidateSize(); }
 addEventListener('resize', fitHeader);
+if (window.ResizeObserver) new ResizeObserver(fitHeader).observe(document.querySelector('.top'));
 if (mq.matches) setPanel(S.panel || 'normal');
 
 function refreshAll() {
