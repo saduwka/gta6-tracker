@@ -66,9 +66,42 @@ const PIN_COLORS = ['#ff4f8b', '#ffb547', '#5be39b', '#4cc9f0', '#c77dff', '#fff
 
 // ---------- state ----------
 const defaults = () => ({ found: {}, notes: {}, hidden: CATS.filter(c => !TRACKED.has(c.group) || c.key === 'event').map(c => c.key), hideFound: false, pins: [], tasks: [], style: 'night', panel: 'normal' });
-let S;
-try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { S = defaults(); }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Не удалось сохранить: память браузера заполнена'); } };
+let S = defaults();
+const PROFILE = 'main';
+const API = (() => {
+  const raw = window.__API_BASE__ || '';
+  if (raw.startsWith('__PORT_')) return /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8000' : null;
+  return raw.replace(/\/$/, '');
+})();
+let saveT, saving = false, dirty = false, ready = false;
+function save() {
+  if (!ready) return; dirty = true; clearTimeout(saveT); saveT = setTimeout(flush, 500); setSync('pending'); }
+async function flush() {
+  if (!API) { setSync('offline'); return; }
+  if (saving) { saveT = setTimeout(flush, 300); return; }
+  saving = true; dirty = false;
+  try {
+    const r = await fetch(`${API}/api/state/${PROFILE}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(S) });
+    if (!r.ok) throw new Error(r.status);
+    setSync(dirty ? 'pending' : 'ok');
+  } catch { dirty = true; setSync('error'); saveT = setTimeout(flush, 5000); }
+  finally { saving = false; }
+}
+async function loadState() {
+  if (!API) { setSync('offline'); return; }
+  try {
+    const r = await fetch(`${API}/api/state/${PROFILE}`);
+    const j = await r.json();
+    if (j.state) S = Object.assign(defaults(), j.state);
+    ready = true; setSync('ok');
+  } catch { setSync('error'); toast('Не удалось загрузить прогресс с сервера, обновите страницу'); }
+}
+function setSync(st) {
+  const el = document.getElementById('sync'); if (!el) return;
+  el.dataset.st = st;
+  el.title = { ok: 'Прогресс сохранён', pending: 'Сохраняю…', error: 'Нет связи с сервером, повторю попытку', offline: 'Сервер недоступен: прогресс не сохранится, скачайте копию' }[st];
+}
+addEventListener('beforeunload', e => { if (dirty) { flush(); e.preventDefault(); } });
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -437,10 +470,11 @@ function refreshAll() {
 // ---------- boot ----------
 fitHeader();
 map.setView(ll(512, 512), 1);
-map.on('moveend', () => sessionStorage.setItem('gta6view', JSON.stringify([map.getCenter(), map.getZoom()])));
-try { const v = JSON.parse(sessionStorage.getItem('gta6view')); if (v) map.setView(v[0], v[1]); } catch {}
-renderPins(); renderTasks();
-fetch('data/locations.min.json').then(r => r.json()).then(rows => {
+Promise.all([loadState(), fetch('data/locations.min.json').then(r => r.json())]).then(([, rows]) => {
+  $('#hideFound').checked = S.hideFound; setTiles(); if (mq.matches) setPanel(S.panel || 'normal');
+  renderPins(); renderTasks();
+  return rows;
+}).then(rows => {
   LOC = rows.map(([id, k, x, y, n, t, a, d, s]) => {
     const c = CAT[k] || CAT.other;
     return { id, k: CAT[k] ? k : 'other', x, y, n, t, a, d, s, _s: norm([n, t, a, c.name, d].join(' ')) };
@@ -448,6 +482,6 @@ fetch('data/locations.min.json').then(r => r.json()).then(rows => {
   byId = Object.fromEntries(LOC.map(l => [l.id, l]));
   for (const l of LOC) totals[l.k] = (totals[l.k] || 0) + 1;
   buildMarkers(); renderStats();
-  if (!sessionStorage.getItem('gta6v')) { map.fitBounds(L.latLngBounds(LOC.filter(l => TRACKED.has((CAT[l.k]||CAT.other).group)).map(l => ll(l.x, l.y))), { padding: [20, 20] }); sessionStorage.setItem('gta6v', 1); }
+  map.fitBounds(L.latLngBounds(LOC.filter(l => TRACKED.has((CAT[l.k] || CAT.other).group)).map(l => ll(l.x, l.y))), { paddingTopLeft: [20, 20], paddingBottomRight: [20, mq.matches ? $('#panel').offsetHeight + 10 : 20], maxZoom: 2 });
 }).catch(() => toast('Не удалось загрузить метки, обновите страницу'));
 })();
