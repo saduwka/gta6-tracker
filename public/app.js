@@ -70,14 +70,14 @@ let S = defaults();
 const PROFILE = 'main';
 const API = (() => {
   const raw = window.__API_BASE__ || '';
-  if (raw.startsWith('__PORT_')) return /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:8000' : null;
+  if (raw.startsWith('__PORT_')) return ''; // self-hosted: API lives on the same origin
   return raw.replace(/\/$/, '');
 })();
 let saveT, saving = false, dirty = false, ready = false;
 function save() {
   if (!ready) return; dirty = true; clearTimeout(saveT); saveT = setTimeout(flush, 500); setSync('pending'); }
 async function flush() {
-  if (!API) { setSync('offline'); return; }
+  if (API === null) { setSync('offline'); return; }
   if (saving) { saveT = setTimeout(flush, 300); return; }
   saving = true; dirty = false;
   try {
@@ -88,7 +88,7 @@ async function flush() {
   finally { saving = false; }
 }
 async function loadState() {
-  if (!API) { setSync('offline'); return; }
+  if (API === null) { setSync('offline'); return; }
   try {
     const r = await fetch(`${API}/api/state/${PROFILE}`);
     const j = await r.json();

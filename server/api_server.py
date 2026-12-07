@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Progress storage for the GTA 6 tracker: one JSON state per profile, kept in SQLite. Stdlib only."""
+"""GTA 6 tracker server: serves public/ and stores one JSON state per profile in SQLite. Stdlib only."""
 import json
 import os
 import re
 import sqlite3
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.db")
+HERE = os.path.dirname(os.path.abspath(__file__))
+PUBLIC_DIR = os.path.join(HERE, "..", "public")
+DB_PATH = os.environ.get("DB_PATH", os.path.join(HERE, "data.db"))
+PORT = int(os.environ.get("PORT", "8000"))
 MAX_BYTES = 2_000_000
 ROUTE = re.compile(r"^/api/state/([A-Za-z0-9]{1,40})$")
 
@@ -18,7 +21,10 @@ db.commit()
 lock = threading.Lock()
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=PUBLIC_DIR, **kwargs)
+
     def _send(self, code, payload):
         data = json.dumps(payload, ensure_ascii=False).encode()
         self.send_response(code)
@@ -35,7 +41,10 @@ class Handler(BaseHTTPRequestHandler):
         self._send(204, {})
 
     def do_GET(self):
-        m = ROUTE.match(self.path.split("?")[0])
+        path = self.path.split("?")[0]
+        if not path.startswith("/api/"):
+            return super().do_GET()
+        m = ROUTE.match(path)
         if not m:
             return self._send(404, {"error": "not found"})
         with lock:
@@ -72,4 +81,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
