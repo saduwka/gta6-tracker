@@ -188,3 +188,10 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
   .toast{bottom:calc(24px + env(safe-area-inset-bottom))}
   input,textarea{font-size:16px}
 }
+
+/* app update */
+.card h2.sub{font-size:14px;margin:18px 0 8px}
+.ver{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--muted);font-size:13px}
+.ver .btn{height:34px;font-size:13px}
+.upd{position:fixed;left:50%;top:calc(var(--hdr,60px) + 10px);transform:translateX(-50%);z-index:2500;display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px;border-radius:999px;background:var(--surface);border:1px solid var(--line-2);box-shadow:0 10px 30px rgba(0,0,0,.5);font-weight:600;white-space:nowrap}
+.upd .btn{height:34px;border-radius:999px}

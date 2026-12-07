@@ -1,5 +1,6 @@
-// Offline support: app shell is precached, map tiles and fonts are cached as you view them.
-const VERSION = 'v2';
+// Offline support: app shell is precached per version, map tiles and fonts are cached as you view them.
+// VERSION is replaced with the commit hash on deploy, so every deploy produces a new worker.
+const VERSION = 'dev';
 const SHELL = `shell-${VERSION}`;
 const TILES = 'tiles';
 const FONTS = 'fonts';
@@ -8,12 +9,16 @@ const SHELL_FILES = [
   './', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest',
   'data/locations.min.json', 'data/districts.min.json',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
-  'icons/icon-192.png', 'icons/favicon.png',
+  'icons/icon-192.png', 'icons/favicon.png', 'version.json',
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the HTTP cache so a new version never precaches stale files
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES.map(u => new Request(u, { cache: 'reload' })))));
 });
+
+// The page asks for this when the user taps "Обновить".
+self.addEventListener('message', e => { if (e.data === 'skipWaiting') self.skipWaiting(); });
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
@@ -35,13 +40,10 @@ async function cacheFirst(req, name, max) {
   return res;
 }
 
-// Serve the shell from cache at once and refresh it in the background, so new versions land on the next launch.
-async function staleWhileRevalidate(e) {
-  const cache = await caches.open(SHELL);
-  const hit = await cache.match(e.request, { ignoreSearch: true });
-  const fresh = fetch(e.request).then(res => { if (res.ok) cache.put(e.request, res.clone()); return res; });
-  if (hit) { e.waitUntil(fresh.catch(() => {})); return hit; }
-  return fresh;
+// The shell comes from this version's cache, so a page never mixes files from two deploys.
+async function shellFirst(req) {
+  const hit = await caches.match(req, { cacheName: SHELL, ignoreSearch: true });
+  return hit || fetch(req);
 }
 
 self.addEventListener('fetch', e => {
@@ -51,5 +53,5 @@ self.addEventListener('fetch', e => {
   if (url.pathname.includes('/api/')) return;
   if (url.hostname === 'fbritoferreira.github.io') return e.respondWith(cacheFirst(req, TILES, MAX_TILES));
   if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') return e.respondWith(cacheFirst(req, FONTS));
-  if (url.origin === location.origin) e.respondWith(staleWhileRevalidate(e));
+  if (url.origin === location.origin) e.respondWith(shellFirst(req));
 });

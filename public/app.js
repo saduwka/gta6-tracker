@@ -511,7 +511,41 @@ panelEl.addEventListener('mousedown', e => {
   const mm = ev => sheetMove(ev.clientY, ev), mu = ev => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); sheetEnd(ev.target); };
   addEventListener('mousemove', mm); addEventListener('mouseup', mu);
 });
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js');
+// ---------- app updates ----------
+// A new deploy ships a new sw.js. It installs in the background and waits; "Обновить" activates it and reloads.
+let swReg = null, reloading = false; // reloading: set when the user asked for the update
+function showUpdate() { $('#updBar').hidden = false; $('#updBtn').textContent = 'Обновить сейчас'; }
+function watchWorker(w) { if (w) w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdate(); }); }
+function applyUpdate() {
+  if (swReg && swReg.waiting) { reloading = true; swReg.waiting.postMessage('skipWaiting'); $('#updApply').textContent = 'Обновляю…'; }
+  else location.reload();
+}
+async function checkUpdate(manual) {
+  if (!swReg) { if (manual) location.reload(); return; }
+  if (swReg.waiting) return manual ? applyUpdate() : showUpdate();
+  if (manual) $('#updBtn').textContent = 'Проверяю…';
+  try { await swReg.update(); } catch {}
+  if (manual && !swReg.installing && !swReg.waiting) { $('#updBtn').textContent = 'Проверить обновления'; toast('У вас последняя версия'); }
+}
+$('#updApply').onclick = applyUpdate;
+$('#updBtn').onclick = () => checkUpdate(true);
+fetch('version.json').then(r => r.ok ? r.json() : null).then(v => {
+  if (v) $('#verText').textContent = `Версия ${v.v} · ${new Date(v.t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}`;
+}).catch(() => {});
+$('#storageHint').textContent = API === null
+  ? 'Прогресс хранится на этом устройстве. Чтобы перенести его на другое, скачайте копию и загрузите её там.'
+  : 'Прогресс сохраняется на сервере автоматически и общий для телефона и компьютера. На всякий случай иногда скачивайте копию.';
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    swReg = reg;
+    if (reg.waiting && navigator.serviceWorker.controller) showUpdate();
+    watchWorker(reg.installing);
+    reg.addEventListener('updatefound', () => watchWorker(reg.installing));
+  });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading) location.reload(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(false); });
+  setInterval(() => checkUpdate(false), 30 * 60 * 1000);
+}
 function fitHeader() { document.documentElement.style.setProperty('--hdr', document.querySelector('.top').offsetHeight + 'px'); map.invalidateSize(); }
 addEventListener('resize', fitHeader);
 if (window.ResizeObserver) new ResizeObserver(fitHeader).observe(document.querySelector('.top'));

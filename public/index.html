@@ -104,18 +104,21 @@
 <div class="modal" id="menuModal" hidden>
   <div class="card">
     <h2>Резервная копия</h2>
-    <p class="hint">Прогресс сохраняется на сервере автоматически и общий для телефона и компьютера. На всякий случай иногда скачивайте копию.</p>
+    <p class="hint" id="storageHint">Прогресс сохраняется на сервере автоматически и общий для телефона и компьютера. На всякий случай иногда скачивайте копию.</p>
     <div class="stack">
       <button class="btn primary" id="exportBtn">Скачать прогресс (.json)</button>
       <label class="btn file">Загрузить из файла<input type="file" id="importFile" accept="application/json,.json" hidden></label>
       <button class="btn danger" id="resetBtn">Сбросить весь прогресс</button>
     </div>
+    <h2 class="sub">Приложение</h2>
+    <div class="ver"><span id="verText">Версия —</span><button class="btn" id="updBtn">Проверить обновления</button></div>
     <p class="hint small">Данные карты: <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a>, CC BY 4.0, названия категорий переведены. Неофициальный фан-проект, не связан с Rockstar Games.</p>
     <div class="row"><span class="spacer"></span><button class="btn" id="menuClose">Закрыть</button></div>
   </div>
 </div>
 
 <div class="toast" id="toast" hidden></div>
+<div class="upd" id="updBar" hidden><span>Вышла новая версия</span><button class="btn primary" id="updApply">Обновить</button></div>
 
 <script src="vendor/leaflet/leaflet.js"></script>
 <script>window.__API_BASE__ = '__PORT_8000__';</script>
