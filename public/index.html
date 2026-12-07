@@ -47,8 +47,9 @@
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="layers">Слои</button>
       <button class="tab" data-tab="progress">Прогресс</button>
-      <button class="tab" data-tab="pins">Мои метки <em id="pinsCount">0</em></button>
+      <button class="tab" data-tab="pins">Метки <em id="pinsCount">0</em></button>
       <button class="tab" data-tab="tasks">Задачи <em id="tasksCount">0</em></button>
+      <button class="tab" data-tab="friends">Друзья</button>
     </nav>
 
     <section class="tabpane active" id="tab-layers">
@@ -64,6 +65,10 @@
       <div id="progressGroups"></div>
       <h3 class="sec">Недавно найдено</h3>
       <div id="recent" class="list"></div>
+    </section>
+
+    <section class="tabpane" id="tab-friends">
+      <div id="friendsBox"></div>
     </section>
 
     <section class="tabpane" id="tab-pins">
@@ -122,7 +127,7 @@
 <div class="upd" id="updBar" hidden><span>Вышла новая версия</span><button class="btn primary" id="updApply">Обновить</button></div>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script>window.__API_BASE__ = '__PORT_8000__';</script>
+<script src="cloud.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -6,7 +6,7 @@ const TILES = 'tiles';
 const FONTS = 'fonts';
 const MAX_TILES = 600;
 const SHELL_FILES = [
-  './', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest',
+  './', 'index.html', 'app.js', 'cloud.js', 'style.css', 'manifest.webmanifest',
   'data/locations.min.json', 'data/districts.min.json',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'icons/icon-192.png', 'icons/favicon.png', 'version.json',

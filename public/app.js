@@ -67,47 +67,83 @@ const PIN_COLORS = ['#ff4f8b', '#ffb547', '#5be39b', '#4cc9f0', '#c77dff', '#fff
 // ---------- state ----------
 const defaults = () => ({ found: {}, notes: {}, hidden: CATS.filter(c => !TRACKED.has(c.group) || c.key === 'event').map(c => c.key), hideFound: false, pins: [], tasks: [], style: 'night', panel: 'normal' });
 let S = defaults();
-const PROFILE = 'main';
-const LS_KEY = 'gta6-tracker:' + PROFILE;
-const API = (() => {
-  const raw = window.__API_BASE__ || '';
-  if (raw.startsWith('__PORT_')) return location.hostname.endsWith('github.io') ? null : ''; // Pages: no backend, keep progress in the browser
-  return raw.replace(/\/$/, '');
-})();
+const LS_KEY = 'gta6-tracker:main';      // local copy, also the offline cache for a signed-in user
+const DIRTY_KEY = 'gta6-tracker:dirty';  // '1' while there are edits the cloud has not seen
+const SYNC_KEY = 'gta6-tracker:synced';  // updated_at of the cloud copy this device last saw
 let saveT, saving = false, dirty = false, ready = false;
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del: k => { try { localStorage.removeItem(k); } catch {} } };
+const localSave = () => store.set(LS_KEY, JSON.stringify(S));
+
 function save() {
-  if (!ready) return; dirty = true; clearTimeout(saveT); saveT = setTimeout(flush, 500); setSync('pending'); }
+  if (!ready) return;
+  localSave();
+  if (!Cloud.user()) { setSync('local'); return; }
+  dirty = true; store.set(DIRTY_KEY, '1');
+  clearTimeout(saveT); saveT = setTimeout(flush, 800); setSync('pending');
+}
+function statsPayload() {
+  const fc = counts(), by = {}; let T = 0, F = 0;
+  for (const c of CATS) if (TRACKED.has(c.group) && totals[c.key]) { T += totals[c.key]; F += fc[c.key] || 0; by[c.key] = [fc[c.key] || 0, totals[c.key]]; }
+  return T ? { found: F, total: T, by_cat: by } : null;
+}
 async function flush() {
-  if (API === null) {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(S)); dirty = false; setSync('local'); }
-    catch { setSync('offline'); }
-    return;
-  }
+  if (!Cloud.user()) return;
   if (saving) { saveT = setTimeout(flush, 300); return; }
+  const stats = statsPayload();
+  if (!stats) { saveT = setTimeout(flush, 500); return; } // catalog not loaded yet
   saving = true; dirty = false;
   try {
-    const r = await fetch(`${API}/api/state/${PROFILE}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(S) });
-    if (!r.ok) throw new Error(r.status);
+    const at = await Cloud.saveProgress(S, stats);
+    store.set(SYNC_KEY, at);
+    if (!dirty) store.del(DIRTY_KEY);
     setSync(dirty ? 'pending' : 'ok');
-  } catch { dirty = true; setSync('error'); saveT = setTimeout(flush, 5000); }
-  finally { saving = false; }
+  } catch (e) {
+    dirty = true; setSync('error');
+    if (Cloud.user()) saveT = setTimeout(flush, 8000);
+  } finally { saving = false; }
 }
 async function loadState() {
-  if (API === null) {
-    try { const saved = JSON.parse(localStorage.getItem(LS_KEY)); if (saved) S = Object.assign(defaults(), saved); } catch {}
-    ready = true; setSync('local'); return;
-  }
+  try { const saved = JSON.parse(store.get(LS_KEY)); if (saved) S = Object.assign(defaults(), saved); } catch {}
+  ready = true; setSync(Cloud.user() ? 'pending' : 'local');
+}
+// Pull the cloud copy into this device. Local edits made while offline win and are pushed instead.
+async function syncFromCloud() {
+  if (!Cloud.user() || saving) return;
   try {
-    const r = await fetch(`${API}/api/state/${PROFILE}`);
-    const j = await r.json();
-    if (j.state) S = Object.assign(defaults(), j.state);
-    ready = true; setSync('ok');
-  } catch { setSync('error'); toast('Не удалось загрузить прогресс с сервера, обновите страницу'); }
+    const row = await Cloud.getProgress();
+    if (!row || store.get(DIRTY_KEY) === '1') { await flush(); return; }
+    if (row.updated_at !== store.get(SYNC_KEY)) {
+      S = Object.assign(defaults(), row.state); localSave(); store.set(SYNC_KEY, row.updated_at); refreshAll();
+    }
+    setSync('ok');
+  } catch { setSync('error'); }
+}
+const hasProgress = d => Object.keys(d.found).length + Object.keys(d.notes).length + d.pins.length + d.tasks.length > 0;
+function mergeStates(remote, local) {
+  const found = { ...local.found };
+  for (const id in remote.found) found[id] = Math.min(remote.found[id], found[id] || Infinity);
+  const ids = arr => new Set(arr.map(x => x.id));
+  const rp = ids(remote.pins), rt = ids(remote.tasks);
+  return { ...remote, found, notes: { ...local.notes, ...remote.notes },
+    pins: [...remote.pins, ...local.pins.filter(x => !rp.has(x.id))], tasks: [...remote.tasks, ...local.tasks.filter(x => !rt.has(x.id))] };
+}
+// Right after signing in or up: decide between this device's data and the account's.
+async function adoptAfterLogin() {
+  const row = await Cloud.getProgress();
+  const local = S;
+  if (row && row.state) {
+    const remote = Object.assign(defaults(), row.state);
+    if (hasProgress(local) && confirm('На этом устройстве уже есть отметки. Добавить их к вашему аккаунту?\n\nОтмена: оставить только данные аккаунта.')) {
+      S = mergeStates(remote, local); store.set(DIRTY_KEY, '1');
+    } else { S = remote; store.set(SYNC_KEY, row.updated_at); store.del(DIRTY_KEY); }
+  } else store.set(DIRTY_KEY, '1');
+  localSave(); refreshAll();
+  await flush();
 }
 function setSync(st) {
   const el = document.getElementById('sync'); if (!el) return;
   el.dataset.st = st;
-  el.title = { ok: 'Прогресс сохранён', pending: 'Сохраняю…', error: 'Нет связи с сервером, повторю попытку', local: 'Прогресс хранится в этом браузере. Для переноса на другое устройство — экспорт и импорт', offline: 'Сервер недоступен: прогресс не сохранится, скачайте копию' }[st];
+  el.title = { ok: 'Сохранено в аккаунте', pending: 'Сохраняю…', error: 'Нет связи, повторю попытку. Изменения хранятся на устройстве', local: 'Прогресс хранится на этом устройстве. Войдите на вкладке «Друзья», чтобы сохранять его в аккаунте' }[st];
 }
 addEventListener('beforeunload', e => { if (dirty) { flush(); e.preventDefault(); } });
 
@@ -281,12 +317,13 @@ $('#hideAll').onclick = () => { S.hidden = CATS.map(c => c.key); save(); applyVi
 $('#hideFound').checked = S.hideFound;
 $('#hideFound').onchange = e => { S.hideFound = e.target.checked; save(); applyVisibility(); };
 
+const fmtPct = pct => (pct === 0 ? 0 : pct < 1 ? pct.toFixed(2) : pct < 10 ? pct.toFixed(1) : Math.round(pct)) + '%';
 function renderStats() {
   const fc = counts();
   let T = 0, F = 0;
   for (const c of CATS) if (TRACKED.has(c.group)) { T += totals[c.key] || 0; F += fc[c.key] || 0; }
   const pct = T ? F / T * 100 : 0;
-  $('#overallPct').textContent = (pct === 0 ? 0 : pct < 1 ? pct.toFixed(2) : pct < 10 ? pct.toFixed(1) : Math.round(pct)) + '%';
+  $('#overallPct').textContent = fmtPct(pct);
   $('#overallCnt').textContent = `${F} / ${T}`;
   $('#ringFg').style.strokeDashoffset = 97.4 * (1 - pct / 100);
   renderGroups();
@@ -511,6 +548,124 @@ panelEl.addEventListener('mousedown', e => {
   const mm = ev => sheetMove(ev.clientY, ev), mu = ev => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); sheetEnd(ev.target); };
   addEventListener('mousemove', mm); addEventListener('mouseup', mu);
 });
+// ---------- account and friends ----------
+const FR_KEY = 'gta6-tracker:friends';
+let friends = null, friendsErr = '', openFriend = null, authMode = 'in', authBusy = false, authMsg = '';
+try { friends = JSON.parse(store.get(FR_KEY)); } catch {}
+
+function updateStorageHint() {
+  $('#storageHint').textContent = Cloud.user()
+    ? 'Прогресс сохраняется в вашем аккаунте и одинаков на всех устройствах. Копию иногда стоит скачать на всякий случай.'
+    : 'Прогресс хранится на этом устройстве. Войдите на вкладке «Друзья», чтобы сохранять его в аккаунте.';
+}
+function ago(iso) {
+  const m = Math.max(0, (Date.now() - new Date(iso)) / 60000);
+  if (m < 2) return 'только что';
+  if (m < 60) return Math.round(m) + ' мин назад';
+  if (m < 60 * 24) return Math.round(m / 60) + ' ч назад';
+  if (m < 60 * 48) return 'вчера';
+  return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+}
+function renderFriends() {
+  const box = $('#friendsBox'), u = Cloud.user();
+  updateStorageHint();
+  if (!u) {
+    const up = authMode === 'up';
+    box.innerHTML = `<form class="auth" id="authForm" novalidate>
+      <h3>${up ? 'Создать аккаунт' : 'Вход'}</h3>
+      <p class="hint">Прогресс сохранится в аккаунте и будет на всех устройствах. Друзья видят только имя, общий процент и счётчики по категориям. Заметки и свои метки остаются личными.</p>
+      ${up ? '<input name="username" placeholder="Имя в списке друзей" maxlength="24" autocomplete="nickname" autocapitalize="off">' : ''}
+      <input name="email" type="email" placeholder="Почта" autocomplete="${up ? 'email' : 'username'}" autocapitalize="off" inputmode="email">
+      <input name="password" type="password" placeholder="Пароль${up ? ' (от 6 символов)' : ''}" autocomplete="${up ? 'new-password' : 'current-password'}">
+      <div class="auth-msg" id="authMsg" role="alert">${esc(authMsg)}</div>
+      <button class="btn primary" type="submit">${up ? 'Зарегистрироваться' : 'Войти'}</button>
+      <button class="link" type="button" id="authSwitch">${up ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Создать'}</button>
+    </form>`;
+    return;
+  }
+  const list = friends || [];
+  const rows = list.map((f, i) => {
+    const pct = f.total ? f.found / f.total * 100 : 0, me = f.user_id === u.id, open = openFriend === f.user_id;
+    return `<div class="fr${me ? ' me' : ''}${open ? ' open' : ''}" data-fr="${esc(f.user_id)}">
+      <span class="rk">${i + 1}</span>
+      <div class="fb">
+        <div class="fn"><b>${esc(f.username)}</b>${me ? '<em>вы</em>' : ''}<span class="fp">${fmtPct(pct)}</span></div>
+        <div class="bar"><i style="width:${pct}%"></i></div>
+        <div class="fm">${f.found} / ${f.total} · ${ago(f.updated_at)}</div>
+        ${open ? friendDetail(f) : ''}
+      </div></div>`;
+  }).join('');
+  box.innerHTML = `<div class="me-row"><div><b>${esc(u.username || u.email)}</b><span>${esc(u.email)}</span></div><button class="chip" id="logoutBtn">Выйти</button></div>
+    <div class="fr-head"><h3 class="sec">Друзья${list.length ? ' · ' + list.length : ''}</h3><button class="chip" id="frRefresh">Обновить</button></div>
+    ${friendsErr ? `<div class="auth-msg">${esc(friendsErr)}</div>` : ''}
+    <div class="fr-list">${rows || (friendsErr ? '' : '<div class="empty">Загружаю…</div>')}</div>
+    ${list.length < 2 ? '<p class="hint small">Пока в списке только вы. Отправьте друзьям ссылку на сайт: пусть создадут аккаунт.</p>' : ''}
+    <button class="link danger" id="deleteAcc">Удалить аккаунт и данные</button>`;
+}
+function friendDetail(f) {
+  const by = f.by_cat || {};
+  return '<div class="pg-rows">' + GROUPS.filter(([g]) => TRACKED.has(g)).map(([g, gname]) => {
+    const cats = CATS.filter(c => c.group === g && by[c.key]);
+    if (!cats.length) return '';
+    return `<div class="fr-grp">${gname}</div>` + cats.slice().sort((a, b) => by[b.key][0] / by[b.key][1] - by[a.key][0] / by[a.key][1]).map(c => {
+      const [fo, to] = by[c.key];
+      return `<div class="pg-row" style="--c:${c.color}" title="${esc(c.name)}"><span>${c.icon}</span><span class="bar"><i style="width:${to ? fo / to * 100 : 0}%"></i></span><span>${fo} / ${to}</span></div>`;
+    }).join('');
+  }).join('') + '</div>';
+}
+async function loadFriends() {
+  if (!Cloud.user()) return;
+  try { friends = await Cloud.listFriends(); friendsErr = ''; store.set(FR_KEY, JSON.stringify(friends)); }
+  catch (e) { friendsErr = friends ? 'Нет связи, показан последний сохранённый список' : e.message; }
+  renderFriends();
+}
+function resetLocal() {
+  S = defaults(); [LS_KEY, DIRTY_KEY, SYNC_KEY, FR_KEY].forEach(store.del); friends = null; openFriend = null; refreshAll();
+}
+async function signOutFlow() {
+  if (store.get(DIRTY_KEY) === '1' && !confirm('Есть изменения, которые ещё не сохранились в аккаунте. Выйти и потерять их?')) return;
+  clearTimeout(saveT); dirty = false;
+  await Cloud.signOut(); resetLocal(); setSync('local'); renderFriends(); toast('Вы вышли');
+}
+$('#friendsBox').addEventListener('submit', async e => {
+  e.preventDefault(); if (authBusy) return;
+  const f = new FormData(e.target), mail = (f.get('email') || '').trim(), pw = f.get('password') || '', name = (f.get('username') || '').trim().replace(/\s+/g, ' ');
+  const up = authMode === 'up';
+  const btn = e.target.querySelector('button[type=submit]'), label = btn.textContent;
+  const fail = m => { authMsg = m; $('#authMsg').textContent = m; };
+  const busy = on => { authBusy = on; btn.disabled = on; btn.textContent = on ? 'Подождите…' : label; };
+  fail('');
+  if (up && name.length < 2) return fail('Имя: от 2 до 24 символов');
+  if (!/^\S+@\S+\.\S+$/.test(mail)) return fail('Укажите почту');
+  if (pw.length < 6) return fail('Пароль: минимум 6 символов');
+  busy(true);
+  try {
+    if (up) { const r = await Cloud.signUp(mail, pw, name); if (r.needsConfirm) { busy(false); return fail('Аккаунт создан, но Supabase просит подтвердить почту: письмо отправлено. Отключите «Confirm email» в настройках проекта.'); } }
+    else await Cloud.signIn(mail, pw);
+    await adoptAfterLogin(); setSync('ok'); authMsg = ''; authMode = 'in'; busy(false);
+    renderFriends(); await loadFriends(); toast(up ? 'Аккаунт создан' : 'Вы вошли');
+  } catch (err) {
+    busy(false);
+    if (Cloud.user()) { setSync('error'); renderFriends(); toast(err.message); } else fail(err.message);
+  }
+});
+$('#friendsBox').addEventListener('click', async e => {
+  const t = e.target;
+  if (t.closest('#authSwitch')) { authMode = authMode === 'in' ? 'up' : 'in'; authMsg = ''; renderFriends(); }
+  else if (t.closest('#logoutBtn')) signOutFlow();
+  else if (t.closest('#frRefresh')) { friendsErr = ''; loadFriends(); }
+  else if (t.closest('#deleteAcc')) {
+    if (confirm('Удалить аккаунт, весь сохранённый прогресс и запись в списке друзей? Это нельзя отменить.') && confirm('Точно удалить?')) {
+      try { await Cloud.deleteAccount(); resetLocal(); setSync('local'); renderFriends(); toast('Аккаунт удалён'); } catch (err) { toast(err.message); }
+    }
+  } else { const r = t.closest('[data-fr]'); if (r) { openFriend = openFriend === r.dataset.fr ? null : r.dataset.fr; renderFriends(); } }
+});
+$('#friendsBox').addEventListener('focusin', e => { if (e.target.matches('input') && mq.matches) setPanel('expanded'); });
+Cloud.onChange(u => { if (!u) { setSync('local'); renderFriends(); } });
+document.querySelector('.tab[data-tab="friends"]').addEventListener('click', () => { renderFriends(); loadFriends(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !dirty) syncFromCloud(); });
+renderFriends();
+
 // ---------- app updates ----------
 // A new deploy ships a new sw.js. It installs in the background and waits; "Обновить" activates it and reloads.
 let swReg = null, reloading = false; // reloading: set when the user asked for the update
@@ -532,9 +687,6 @@ $('#updBtn').onclick = () => checkUpdate(true);
 fetch('version.json').then(r => r.ok ? r.json() : null).then(v => {
   if (v) $('#verText').textContent = `Версия ${v.v} · ${new Date(v.t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}`;
 }).catch(() => {});
-$('#storageHint').textContent = API === null
-  ? 'Прогресс хранится на этом устройстве. Чтобы перенести его на другое, скачайте копию и загрузите её там.'
-  : 'Прогресс сохраняется на сервере автоматически и общий для телефона и компьютера. На всякий случай иногда скачивайте копию.';
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').then(reg => {
     swReg = reg;
@@ -572,6 +724,7 @@ Promise.all([loadState(), fetch('data/locations.min.json').then(r => r.json())])
   byId = Object.fromEntries(LOC.map(l => [l.id, l]));
   for (const l of LOC) totals[l.k] = (totals[l.k] || 0) + 1;
   buildMarkers(); renderStats();
+  syncFromCloud();
   map.fitBounds(L.latLngBounds(LOC.filter(l => TRACKED.has((CAT[l.k] || CAT.other).group)).map(l => ll(l.x, l.y))), { paddingTopLeft: [20, 20], paddingBottomRight: [20, mq.matches ? $('#panel').offsetHeight + 10 : 20], maxZoom: 2 });
 }).catch(() => toast('Не удалось загрузить метки, обновите страницу'));
 })();

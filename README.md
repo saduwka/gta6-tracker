@@ -1,29 +1,18 @@
 # Леонида: мой прогресс в GTA 6
 
-Карта GTA 6 с отметками найденного, заметками, своими метками и задачами.
+Карта GTA 6 с отметками найденного, заметками, своими метками и задачами. Сайт: https://saduwka.github.io/gta6-tracker/
 
-## GitHub Pages
+## Как устроено
 
-Сайт публикуется из `public/` при каждом пуше в `master` (`.github/workflows/pages.yml`): https://saduwka.github.io/gta6-tracker/
+- `public/` — статический сайт (Leaflet), публикуется на GitHub Pages из `master` через `.github/workflows/pages.yml`.
+- Без входа прогресс хранится в браузере (localStorage).
+- С входом (почта и пароль) прогресс лежит в Supabase и одинаков на всех устройствах. Вкладка «Друзья» показывает всех пользователей: имя, общий процент и счётчики по категориям. Заметки, метки и задачи видит только владелец.
 
-На Pages сервера нет, поэтому прогресс хранится в браузере (localStorage). Перенос между устройствами — «Экспорт» и «Импорт».
+## Supabase
 
-## Свой сервер (по желанию)
-
-С сервером прогресс хранится в SQLite и общий для всех устройств.
-
-```sh
-git clone https://github.com/saduwka/gta6-tracker.git ~/gta6-tracker
-cd ~/gta6-tracker && sudo sh deploy/install.sh 8790
-```
-
-Сайт откроется на `http://<ip-pi>:8790`. Сервис `gta6-tracker` стартует сам после перезагрузки.
-
-Обновление: `cd ~/gta6-tracker && git pull && sudo systemctl restart gta6-tracker`.
-
-Доступ из tailnet по HTTPS (без выхода в интернет): `sudo tailscale serve --bg --https=8444 http://127.0.0.1:8790`.
-
-Данные: `server/data.db`. Бэкап — кнопка «Экспорт» в приложении или копия этого файла.
+1. Создать проект, в Authentication → Sign In / Providers → Email выключить «Confirm email».
+2. Один раз выполнить `supabase/schema.sql` в SQL Editor.
+3. Адрес проекта и publishable key лежат в `public/cloud.js`. Ключ публичный, доступ ограничен правилами RLS из схемы.
 
 ## Источник карты
 
