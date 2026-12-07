@@ -117,7 +117,7 @@ let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2200); }
 
 // ---------- map ----------
-const map = L.map('map', { crs: L.CRS.Simple, minZoom: -2, maxZoom: 7, zoomSnap: 0.5, preferCanvas: true, attributionControl: false, zoomControl: true, maxBoundsViscosity: 0.8 });
+const map = L.map('map', { crs: L.CRS.Simple, minZoom: -2, maxZoom: 7, zoomSnap: 0.5, preferCanvas: true, attributionControl: false, zoomControl: true, maxBoundsViscosity: 0.8, doubleClickZoom: false });
 map.setMaxBounds([[-1600, -600], [600, 1600]]);
 L.control.attribution({ position: 'topright', prefix: false }).addTo(map);
 const renderer = L.canvas({ padding: 0.3, tolerance: 7 });
