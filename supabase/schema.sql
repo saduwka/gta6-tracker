@@ -21,6 +21,10 @@ create unique index if not exists friends_stats_username_key on public.friends_s
 alter table public.progress      enable row level security;
 alter table public.friends_stats enable row level security;
 
+-- New Supabase projects do not grant table access to API roles by default; RLS below still limits rows.
+grant select, insert, update, delete on public.progress      to authenticated;
+grant select, insert, update, delete on public.friends_stats to authenticated;
+
 drop policy if exists "own progress" on public.progress;
 create policy "own progress" on public.progress
   for all to authenticated
