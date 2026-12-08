@@ -47,6 +47,7 @@
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="layers">Слои</button>
       <button class="tab" data-tab="progress">Прогресс</button>
+      <button class="tab" data-tab="plan">План</button>
       <button class="tab" data-tab="pins">Метки <em id="pinsCount">0</em></button>
       <button class="tab" data-tab="tasks">Задачи <em id="tasksCount">0</em></button>
       <button class="tab" data-tab="friends">Друзья</button>
@@ -74,6 +75,16 @@
 
     <section class="tabpane" id="tab-friends">
       <div id="friendsBox"></div>
+    </section>
+
+    <section class="tabpane" id="tab-plan">
+      <p class="hint">Маршрут по ближайшим ненайденным точкам на заданное время. Время оценочное: дорога по прямой на машине плюс примерное время на точку.</p>
+      <div class="plan-pos"><span id="planPos">Старт: центр карты</span><button class="chip" id="planPick">Я здесь: указать</button></div>
+      <div class="plan-go">
+        <button class="btn" data-plan="15">15 мин</button><button class="btn" data-plan="30">30 мин</button><button class="btn" data-plan="60">60 мин</button>
+      </div>
+      <label class="chip toggle plan-prio"><input type="checkbox" id="planPrio" checked> Сначала то, что нужно для 100%</label>
+      <div id="planBox"></div>
     </section>
 
     <section class="tabpane" id="tab-pins">

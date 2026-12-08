@@ -189,7 +189,7 @@ function buildMarkers() {
   for (const loc of LOC) {
     const m = L.circleMarker(ll(loc.x, loc.y), Object.assign({ renderer, bubblingMouseEvents: false }, styleFor(loc)));
     m._loc = loc;
-    m.on('click', e => adding ? placePinAt(e.latlng) : openLoc(loc.id, false));
+    m.on('click', e => planPicking ? planSetStart(loc.x, loc.y) : adding ? placePinAt(e.latlng) : openLoc(loc.id, false));
     markers[loc.id] = m;
     (layers[loc.k] || layers.other).addLayer(m);
   }
@@ -274,6 +274,85 @@ function nextNearby(id) {
   }
   if (best) openLoc(best.id, true); else toast('В этой категории всё найдено');
 }
+
+
+// ---------- plan ("nearby") ----------
+const MIN_PER_UNIT = 0.018; // ~18 min to cross the 1000-unit map: straight line x1.5 for roads, by car (estimate)
+const STOP_OVERHEAD = 0.7; // minutes to spot the point, park and open it
+const TASK_MIN = { flamingo: .5, card: .7, package: 1, meteorite: 1, waink: 1, magazine: 1, underwater: 1.5, treasure: 2, vehicle: 1.5, streetart: .7, kenton: 2, playlist: 1, bottle: 1, bookswap: 1, mural: .7,
+  bridge: 1, stunt: 1, hoop: 1, race: 4, basejump: 2, arcade: 4, hunting: 5, drone: 3, knife: 1, fishing: 4, range: 4, meditation: 2, bret: 2,
+  weapon: 1, safe: 2.5, towatm: 2, store: 4, bank: 8, gang: 8, smash: 4, fence: 3, payday: 5 };
+// category -> game requirement it counts towards (used only to prefer useful points)
+const PRIO_REQ = { flamingo: 'flamingo', waink: 'waink', underwater: 'underwater', meditation: 'meditation', hoop: 'hoop', stunt: 'stunt', card: 'cards', magazine: 'magazine', kenton: 'kenton',
+  gang: 'gang', smash: 'smash', payday: 'payday', drone: 'drone', bret: 'bret', range: 'rangegold', race: 'races', weapon: 'weapons', vehicle: 'vehscan', playlist: 'playlist', bank: 'vault', store: 'stickup' };
+let planStart = null, planPicking = false, plan = null;
+const planLayer = L.layerGroup().addTo(map);
+const planDist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function planStartPos() { if (planStart) return planStart; const c = map.getCenter(); return { x: c.lng, y: -c.lat }; }
+function buildPlan(minutes) {
+  const start = planStartPos(), fc = counts(), usePrio = $('#planPrio').checked;
+  const open = new Set(REQS.filter(r => reqVal(r, fc) < r[3]).map(r => r[0]));
+  const cand = LOC.filter(l => isTracked(l) && l.k !== 'event' && !S.found[l.id]);
+  const stops = []; let pos = start, t = 0, travelT = 0, taskT = 0;
+  const used = new Set();
+  while (true) {
+    let best = null, bs = 0, bt = 0, bd = 0;
+    for (const l of cand) {
+      if (used.has(l.id)) continue;
+      const dt = planDist(pos, l) * MIN_PER_UNIT; if (t + dt > minutes) continue;
+      const task = (TASK_MIN[l.k] || 1) + STOP_OVERHEAD, cost = dt + task; if (t + cost > minutes) continue;
+      const w = usePrio && PRIO_REQ[l.k] && open.has(PRIO_REQ[l.k]) ? 1.6 : 1;
+      const sc = w / (cost + .3);
+      if (sc > bs) { bs = sc; best = l; bt = task; bd = dt; }
+    }
+    if (!best) break;
+    used.add(best.id); t += bd + bt; travelT += bd; taskT += bt; pos = best;
+    stops.push({ id: best.id, at: t });
+  }
+  plan = { minutes, start, stops, travelT, taskT, total: t };
+  drawPlan(); renderPlan();
+}
+function drawPlan() {
+  planLayer.clearLayers();
+  if (!plan) return;
+  const pts = [plan.start, ...plan.stops.map(s => byId[s.id])].map(p => ll(p.x, p.y));
+  L.polyline(pts, { color: '#ff4f8b', weight: 3, opacity: .85, dashArray: '6 6', interactive: false }).addTo(planLayer);
+  L.marker(ll(plan.start.x, plan.start.y), { icon: L.divIcon({ className: '', html: '<div class="plan-pin me">Я</div>', iconSize: [26, 26], iconAnchor: [13, 13] }), interactive: false, zIndexOffset: 900 }).addTo(planLayer);
+  plan.stops.forEach((s, i) => { const l = byId[s.id];
+    L.marker(ll(l.x, l.y), { icon: L.divIcon({ className: '', html: `<div class="plan-pin">${i + 1}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }), keyboard: false, zIndexOffset: 800 })
+      .on('click', () => { openLoc(l.id, false); }).addTo(planLayer); });
+}
+function renderPlan() {
+  const box = $('#planBox');
+  if (S.explore) { box.innerHTML = '<div class="empty">В режиме исследования план недоступен: он показал бы ненайденные точки. Выключите режим в меню.</div>'; return; }
+  if (!plan) { box.innerHTML = ''; return; }
+  if (!plan.stops.length) { box.innerHTML = `<div class="empty">За ${plan.minutes} мин ничего не набрать. Выберите больше времени или сдвиньте старт.</div>`; return; }
+  const left = plan.stops.filter(s => !S.found[s.id]).length;
+  box.innerHTML = `<div class="plan-sum"><b>${plan.stops.length} точек за ~${Math.round(plan.total)} мин</b><span>дорога ~${Math.round(plan.travelT)} мин, задания ~${Math.round(plan.taskT)} мин · осталось ${left}</span><button class="chip" id="planClear">Очистить</button></div>`
+    + plan.stops.map((s, i) => { const l = byId[s.id], c = CAT[l.k] || CAT.other, f = !!S.found[s.id];
+      return `<div class="plan-row${f ? ' done' : ''}"><span class="plan-n">${i + 1}</span><div class="t" data-planopen="${esc(l.id)}"><b>${c.icon} ${esc(l.n || c.name)}</b><span>${esc([c.name, l.a].filter(Boolean).join(' · '))} · ~${Math.round(s.at)} мин</span></div><button class="plan-ok" data-planok="${esc(l.id)}" title="Отметить найденным">${f ? '✓' : '○'}</button></div>`; }).join('');
+}
+function planPos() {
+  $('#planPos').textContent = planStart ? 'Старт: отмечено на карте' : 'Старт: центр карты';
+  $('#planPick').textContent = planPicking ? 'Нажмите на карту…' : (planStart ? 'Сменить' : 'Я здесь: указать');
+  $('#planPick').classList.toggle('on', planPicking);
+}
+function planSetStart(x, y) { planStart = { x, y }; planPicking = false; planPos(); if (plan) { buildPlan(plan.minutes); } toast('Старт отмечен'); }
+$('#planPick').onclick = () => {
+  if (planPicking) { planPicking = false; } else if (planStart) { planStart = null; planPicking = true; } else planPicking = true;
+  planPos(); if (planPicking) { toast('Нажмите на карте, где вы сейчас'); collapseOnMobile(); }
+};
+document.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => {
+  if (S.explore) { renderPlan(); return; }
+  document.querySelectorAll('[data-plan]').forEach(x => x.classList.toggle('primary', x === b));
+  buildPlan(+b.dataset.plan);
+  const f = plan.stops[0]; if (f) { map.fitBounds(L.latLngBounds([plan.start, ...plan.stops.map(s => byId[s.id])].map(p => ll(p.x, p.y))), { padding: [30, 30], paddingBottomRight: [30, mq.matches ? 200 : 30], maxZoom: 5 }); }
+});
+$('#planBox').addEventListener('click', e => {
+  if (e.target.id === 'planClear') { plan = null; planLayer.clearLayers(); renderPlan(); return; }
+  const ok = e.target.closest('[data-planok]'); if (ok) { toggleFound(ok.dataset.planok); return; }
+  const o = e.target.closest('[data-planopen]'); if (o) { openLoc(o.dataset.planopen, true); collapseOnMobile(); }
+});
 
 // ---------- sidebar ----------
 function counts() {
@@ -404,7 +483,7 @@ function renderStats() {
   $('#overallPct').textContent = fmtPct(pct);
   $('#overallCnt').textContent = `${F} / ${T}`;
   $('#ringFg').style.strokeDashoffset = 97.4 * (1 - pct / 100);
-  renderGroups();
+  renderGroups(); if (typeof renderPlan === 'function') renderPlan();
   if (!(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.rq)) renderReqs(fc);
   // progress tab
   $('#progressGroups').innerHTML = GROUPS.filter(([g]) => TRACKED.has(g)).map(([g, gname]) => {
@@ -574,7 +653,7 @@ function setAdding(on) {
 }
 $('#addPinBtn').onclick = () => setAdding(!adding);
 $('#cancelAdd').onclick = () => setAdding(false);
-map.on('click', e => { if (adding) placePinAt(e.latlng); else if (S.explore) exploreTap(e); });
+map.on('click', e => { if (planPicking) planSetStart(e.latlng.lng, -e.latlng.lat); else if (adding) placePinAt(e.latlng); else if (S.explore) exploreTap(e); });
 function placePinAt(latlng) {
   setAdding(false);
   pendingLatLng = latlng; editing = null;
