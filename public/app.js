@@ -566,18 +566,24 @@ function ago(iso) {
   if (m < 60 * 48) return 'вчера';
   return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
 }
+function authFormHtml(gate) {
+  return `<form class="auth" novalidate>
+    <h3>${gate ? 'Войдите, чтобы сохранять прогресс' : 'Вход'}</h3>
+    <p class="hint">Введите имя и пароль. Если такого имени ещё нет, аккаунт создастся сам. Прогресс будет на всех устройствах. Друзья видят имя, общий процент и счётчики по категориям, заметки и свои метки остаются личными.</p>
+    <input name="username" placeholder="Имя" maxlength="24" autocomplete="username" autocapitalize="off">
+    <input name="password" type="password" placeholder="Пароль (от 6 символов)" autocomplete="current-password">
+    <div class="auth-msg" role="alert">${esc(authMsg)}</div>
+    <button class="btn primary" type="submit">Войти</button>
+    ${gate ? '<button class="link" type="button" id="gateSkip">Продолжить без входа</button>' : ''}
+  </form>`;
+}
+function showGate() { if (Cloud.user()) return; $('#gateBox').innerHTML = authFormHtml(true); $('#gate').hidden = false; }
+function hideGate() { $('#gate').hidden = true; }
 function renderFriends() {
   const box = $('#friendsBox'), u = Cloud.user();
   updateStorageHint();
   if (!u) {
-    box.innerHTML = `<form class="auth" id="authForm" novalidate>
-      <h3>Вход</h3>
-      <p class="hint">Введите имя и пароль. Если такого имени ещё нет, аккаунт создастся сам. Прогресс будет на всех устройствах. Друзья видят имя, общий процент и счётчики по категориям, заметки и свои метки остаются личными.</p>
-      <input name="username" placeholder="Имя" maxlength="24" autocomplete="username" autocapitalize="off">
-      <input name="password" type="password" placeholder="Пароль (от 6 символов)" autocomplete="current-password">
-      <div class="auth-msg" id="authMsg" role="alert">${esc(authMsg)}</div>
-      <button class="btn primary" type="submit">Войти</button>
-    </form>`;
+    box.innerHTML = authFormHtml(false);
     return;
   }
   const list = friends || [];
@@ -624,25 +630,28 @@ async function signOutFlow() {
   clearTimeout(saveT); dirty = false;
   await Cloud.signOut(); resetLocal(); setSync('local'); renderFriends(); toast('Вы вышли');
 }
-$('#friendsBox').addEventListener('submit', async e => {
+document.addEventListener('submit', async e => {
+  if (!e.target.matches('form.auth')) return;
   e.preventDefault(); if (authBusy) return;
   const f = new FormData(e.target), pw = f.get('password') || '', name = (f.get('username') || '').trim().replace(/\s+/g, ' ');
   const btn = e.target.querySelector('button[type=submit]'), label = btn.textContent;
-  const fail = m => { authMsg = m; $('#authMsg').textContent = m; };
+  const msgEl = e.target.querySelector('.auth-msg'), fail = m => { authMsg = m; msgEl.textContent = m; };
   const busy = on => { authBusy = on; btn.disabled = on; btn.textContent = on ? 'Подождите…' : label; };
   fail('');
   if (name.length < 2) return fail('Имя: от 2 до 24 символов');
   if (pw.length < 6) return fail('Пароль: минимум 6 символов');
   busy(true);
   try {
+    await bootDone;
     const r = await Cloud.enter(name, pw);
-    await adoptAfterLogin(); setSync('ok'); authMsg = ''; busy(false);
+    await adoptAfterLogin(); setSync('ok'); authMsg = ''; busy(false); hideGate();
     renderFriends(); await loadFriends(); toast(r.created ? 'Аккаунт создан' : 'Вы вошли');
   } catch (err) {
     busy(false);
     if (Cloud.user()) { setSync('error'); renderFriends(); toast(err.message); } else fail(err.message);
   }
 });
+document.addEventListener('click', e => { if (e.target.closest('#gateSkip')) { authMsg = ''; hideGate(); } });
 $('#friendsBox').addEventListener('click', async e => {
   const t = e.target;
   if (t.closest('#logoutBtn')) signOutFlow();
@@ -654,7 +663,7 @@ $('#friendsBox').addEventListener('click', async e => {
   } else { const r = t.closest('[data-fr]'); if (r) { openFriend = openFriend === r.dataset.fr ? null : r.dataset.fr; renderFriends(); } }
 });
 $('#friendsBox').addEventListener('focusin', e => { if (e.target.matches('input') && mq.matches) setPanel('expanded'); });
-Cloud.onChange(u => { if (!u) { setSync('local'); renderFriends(); } });
+Cloud.onChange(u => { if (!u) { setSync('local'); renderFriends(); showGate(); } });
 document.querySelector('.tab[data-tab="friends"]').addEventListener('click', () => { renderFriends(); loadFriends(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !dirty) syncFromCloud(); });
 renderFriends();
@@ -705,7 +714,8 @@ function refreshAll() {
 // ---------- boot ----------
 fitHeader();
 map.setView(ll(512, 512), 1);
-Promise.all([loadState(), fetch('data/locations.min.json').then(r => r.json())]).then(([, rows]) => {
+showGate();
+const bootDone = Promise.all([loadState(), fetch('data/locations.min.json').then(r => r.json())]).then(([, rows]) => {
   $('#hideFound').checked = S.hideFound; setTiles(); if (mq.matches) setPanel(S.panel || 'normal');
   renderPins(); renderTasks();
   return rows;

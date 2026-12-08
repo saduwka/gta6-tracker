@@ -266,3 +266,4 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;touch
 .fr-grp{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin-top:6px}
 .fr .pg-rows{margin-top:6px;cursor:default}
 @media (max-width:820px){.tab{padding:10px 2px;font-size:12px}.tab em{display:none}}
+#gate{align-items:flex-start;overflow-y:auto;padding-top:14vh}
