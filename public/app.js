@@ -65,7 +65,7 @@ const CAT = Object.fromEntries(CATS.map(c => [c.key, c]));
 const PIN_COLORS = ['#ff4f8b', '#ffb547', '#5be39b', '#4cc9f0', '#c77dff', '#ffffff'];
 
 // ---------- state ----------
-const defaults = () => ({ found: {}, notes: {}, hidden: CATS.filter(c => !TRACKED.has(c.group) || c.key === 'event').map(c => c.key), hideFound: false, explore: false, pins: [], tasks: [], style: 'night', panel: 'normal' });
+const defaults = () => ({ found: {}, notes: {}, hidden: CATS.filter(c => !TRACKED.has(c.group) || c.key === 'event').map(c => c.key), hideFound: false, explore: false, game: {}, pins: [], tasks: [], style: 'night', panel: 'normal' });
 let S = defaults();
 const LS_KEY = 'gta6-tracker:main';      // local copy, also the offline cache for a signed-in user
 const DIRTY_KEY = 'gta6-tracker:dirty';  // '1' while there are edits the cloud has not seen
@@ -118,13 +118,15 @@ async function syncFromCloud() {
     setSync('ok');
   } catch { setSync('error'); }
 }
-const hasProgress = d => Object.keys(d.found).length + Object.keys(d.notes).length + d.pins.length + d.tasks.length > 0;
+const hasProgress = d => Object.keys(d.found).length + Object.keys(d.game || {}).length + Object.keys(d.notes).length + d.pins.length + d.tasks.length > 0;
 function mergeStates(remote, local) {
   const found = { ...local.found };
   for (const id in remote.found) found[id] = Math.min(remote.found[id], found[id] || Infinity);
   const ids = arr => new Set(arr.map(x => x.id));
   const rp = ids(remote.pins), rt = ids(remote.tasks);
-  return { ...remote, found, notes: { ...local.notes, ...remote.notes },
+  const game = { ...local.game };
+  for (const id in remote.game) game[id] = Math.max(remote.game[id], game[id] || 0);
+  return { ...remote, found, game, notes: { ...local.notes, ...remote.notes },
     pins: [...remote.pins, ...local.pins.filter(x => !rp.has(x.id))], tasks: [...remote.tasks, ...local.tasks.filter(x => !rt.has(x.id))] };
 }
 // Right after signing in or up: decide between this device's data and the account's.
@@ -317,6 +319,82 @@ $('#hideAll').onclick = () => { S.hidden = CATS.map(c => c.key); save(); applyVi
 $('#hideFound').checked = S.hideFound;
 $('#hideFound').onchange = e => { S.hideFound = e.target.checked; save(); applyVisibility(); };
 
+
+// 100% requirements of the game (35). [id, group, name, need, total in game (0 = unknown), unit, tracked category]
+const REQ_GROUPS = [['s', 'Сюжет и задания'], ['e', 'Исследование и активности'], ['d', 'Открытия']];
+const REQS = [
+  ['story', 's', 'Пройти сюжет', 1, 0, 'bool'],
+  ['tasks', 's', 'Необязательные задания', 100, 0],
+  ['gang', 's', 'Операции банд', 39, 39],
+  ['bankjob', 's', 'Ограбления банков (полностью)', 22, 22],
+  ['payday', 's', 'Микрозаймы (полностью)', 7, 7],
+  ['smash', 's', 'Smash \u2019n\u2019 Grab (полностью)', 34, 35],
+  ['stickup', 's', 'Stick Up (полностью)', 50, 91],
+  ['vault', 's', 'Взломано хранилищ', 8, 8],
+  ['f_narc', 's', 'Скуплено наркотиков', 100000, 0, '$'],
+  ['f_jew', 's', 'Скуплено украшений', 100000, 0, '$'],
+  ['f_bills', 's', 'Скуплено меченых купюр', 250000, 0, '$'],
+  ['f_veh', 's', 'Скуплено машин', 200000, 0, '$'],
+  ['kenton', 'e', 'Наборы Kenton', 5, 7],
+  ['cards', 'e', 'Наборы карточек', 15, 18],
+  ['waink', 'e', 'Сканы WAiNK', 100, 0, '', 'waink'],
+  ['underwater', 'e', 'Подводные находки', 33, 33, '', 'underwater'],
+  ['magazine', 'e', 'Журналы, книги и комиксы', 30, 34],
+  ['meditation', 'e', 'Медитации', 15, 18, '', 'meditation'],
+  ['flamingo', 'e', 'Кокаиновые фламинго', 100, 125, '', 'flamingo'],
+  ['playlist', 'e', 'Уникальные плейлисты', 2, 2],
+  ['styles', 'e', 'Открытые стили', 70, 79],
+  ['races', 'e', 'Выигранные уникальные гонки', 30, 40],
+  ['racegold', 'e', 'Золото в гоночных испытаниях', 10, 13],
+  ['rangegold', 'e', 'Золото в тирах', 42, 42],
+  ['videogames', 'e', 'Видеоигры', 4, 4],
+  ['pool', 'e', 'Побеждено соперников в бильярде', 5, 7],
+  ['golf', 'e', 'Мини-гольф', 2, 3],
+  ['hoop', 'e', 'Баскетбольные кольца', 90, 100, '', 'hoop'],
+  ['drone', 'e', 'Гонки дронов на время', 42, 42],
+  ['stunt', 'e', 'Трюки', 300, 397, '', 'stunt'],
+  ['challenges', 'e', 'Испытания', 70, 80],
+  ['bret', 'e', 'Колоды мишеней Брета', 15, 15],
+  ['vehscan', 'd', 'Отсканировано базовых моделей машин', 200, 277],
+  ['weapons', 'd', 'Найдено стандартного оружия', 50, 66],
+  ['animals', 'd', 'Изучено животных', 100, 255],
+];
+const reqOpen = new Set(['s']);
+const fmtN = (n, u) => (u === '$' ? '$' : '') + n.toLocaleString('ru-RU');
+function reqVal(r, fc) {
+  const m = S.game && S.game[r[0]];
+  if (m != null) return m;
+  return r[6] ? (fc[r[6]] || 0) : 0;
+}
+function renderReqs(fc) {
+  const vals = REQS.map(r => reqVal(r, fc));
+  const prog = REQS.map((r, i) => Math.min(vals[i] / r[3], 1));
+  const done = prog.filter(x => x >= 1).length;
+  const pct = prog.reduce((a, b) => a + b, 0) / REQS.length * 100;
+  const head = `<div class=\"rq-top\"><div><b>${fmtPct(pct)}</b><span>до 100% игры</span></div><div><b>${done} / ${REQS.length}</b><span>требований выполнено</span></div></div>`;
+  const body = REQ_GROUPS.map(([g, gname]) => {
+    const idx = REQS.map((r, i) => i).filter(i => REQS[i][1] === g);
+    const gd = idx.filter(i => prog[i] >= 1).length;
+    const rows = idx.map(i => {
+      const r = REQS[i], v = vals[i], u = r[5] || '', set = S.game[r[0]] != null;
+      let hint = '';
+      if (r[6]) {
+        const d = fc[r[6]] || 0;
+        if (set && r[2] && S.game[r[0]] > d) hint = `<small>В приложении отмечено ${d}, не хватает ${S.game[r[0]] - d}</small>`;
+        else if (set && S.game[r[0]] < d) hint = `<small>В приложении отмечено ${d}, в игре меньше: проверьте отметки</small>`;
+        else if (!set) hint = `<small>Считается по отметкам на карте (${d}). Впишите число из игры, если оно другое</small>`;
+      }
+      const tot = r[4] ? ` <em>всего ${fmtN(r[4], u)}</em>` : '';
+      const ctl = u === 'bool'
+        ? `<label class=\"rq-chk\"><input type=\"checkbox\" data-rq=\"${r[0]}\" ${v >= 1 ? 'checked' : ''}> Готово</label>`
+        : `<span class=\"rq-in\"><input type=\"number\" inputmode=\"numeric\" min=\"0\" data-rq=\"${r[0]}\" value=\"${set || r[6] ? v : (v || '')}\" placeholder=\"0\"> / ${fmtN(r[3], u)}</span>`;
+      return `<div class=\"rq${prog[i] >= 1 ? ' ok' : ''}\"><div class=\"rq-l\"><span class=\"rq-n\">${r[2]}${tot}</span>${ctl}</div><div class=\"bar\"><i style=\"width:${prog[i] * 100}%\"></i></div>${hint}</div>`;
+    }).join('');
+    return `<details class=\"pg rq-g\" data-g=\"${g}\" ${reqOpen.has(g) ? 'open' : ''}><summary class=\"pg-h\"><b>${gname}</b><span>${gd} / ${idx.length}</span></summary>${rows}</details>`;
+  }).join('');
+  $('#reqBox').innerHTML = head + body;
+}
+
 const fmtPct = pct => (pct === 0 ? 0 : pct < 1 ? pct.toFixed(2) : pct < 10 ? pct.toFixed(1) : Math.round(pct)) + '%';
 function renderStats() {
   const fc = counts();
@@ -327,6 +405,7 @@ function renderStats() {
   $('#overallCnt').textContent = `${F} / ${T}`;
   $('#ringFg').style.strokeDashoffset = 97.4 * (1 - pct / 100);
   renderGroups();
+  if (!(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.rq)) renderReqs(fc);
   // progress tab
   $('#progressGroups').innerHTML = GROUPS.filter(([g]) => TRACKED.has(g)).map(([g, gname]) => {
     const cats = CATS.filter(c => c.group === g && totals[c.key]);
@@ -344,6 +423,15 @@ function renderStats() {
     return `<div class="item"><span class="dot" style="background:${c.color}"></span><div class="t" data-open="${esc(id)}"><b>${esc(l.n || c.name)}</b><span>${c.icon} ${esc(c.name)} · ${new Date(ts).toLocaleDateString('ru-RU')}</span></div></div>`;
   }).join('') : '<div class="empty">Пока ничего. Откройте метку на карте и нажмите «Отметить найденным».</div>';
 }
+$('#reqBox').addEventListener('toggle', e => { const g = e.target.dataset && e.target.dataset.g; if (g) e.target.open ? reqOpen.add(g) : reqOpen.delete(g); }, true);
+$('#reqBox').addEventListener('change', e => {
+  const id = e.target.dataset.rq; if (!id) return;
+  if (!S.game) S.game = {};
+  if (e.target.type === 'checkbox') S.game[id] = e.target.checked ? 1 : 0;
+  else if (e.target.value === '') delete S.game[id];
+  else S.game[id] = Math.max(0, Math.floor(+e.target.value) || 0);
+  save(); e.target.blur(); renderReqs(counts());
+});
 document.addEventListener('click', e => { const o = e.target.closest('[data-open]'); if (o) { openLoc(o.dataset.open, true); collapseOnMobile(); } });
 
 // tabs
