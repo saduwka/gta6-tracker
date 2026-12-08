@@ -268,3 +268,31 @@ html,body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent;touch
 @media (max-width:820px){.tab{padding:10px 2px;font-size:12px}.tab em{display:none}}
 #gate{align-items:flex-start;overflow-y:auto;padding-top:14vh}
 @media (pointer:coarse){.card input,.card textarea,.auth input,.pp textarea,input,textarea{font-size:16px}}
+/* explore mode, achievement, guide */
+.switch{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface-2);cursor:pointer}
+.switch input{accent-color:var(--pink);width:20px;height:20px;margin:2px 0 0;flex:none}
+.switch span{display:grid;gap:2px}.switch small{color:var(--muted);font-size:12px;line-height:1.35}
+.pick{display:grid;gap:6px;max-height:50vh;overflow:auto}
+.pick .res{border:1px solid var(--line);border-radius:var(--r);background:var(--surface-2);min-height:48px}
+#achModal,#guide,#pickModal{z-index:2100}
+.ach{--c:var(--sun);align-items:stretch;text-align:left;max-height:90vh;overflow:auto;border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 0 48px color-mix(in srgb,var(--c) 40%,transparent)}
+.ach .ach-badge{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font-size:32px;background:color-mix(in srgb,var(--c) 22%,var(--bg));border:2px solid var(--c);align-self:center}
+.ach .ach-kicker{align-self:center;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--c);font-weight:700}
+.ach h2{margin:0;text-align:center;font:600 18px var(--font-display)}
+.ach .meta{text-align:center;color:var(--muted);font-size:13px}
+.ach p{margin:0;color:var(--text);font-size:14px}
+.ach img{width:100%;border-radius:8px;max-height:200px;object-fit:cover}
+.ach-prog{display:grid;gap:6px;font-size:12px;color:var(--muted)}
+.ach-prog .bar{--c:var(--c);height:5px}
+.ach-prog .bar i{background:var(--c)}
+#achModal.pop .ach{animation:achpop .5s cubic-bezier(.2,1.2,.3,1)}
+@keyframes achpop{from{transform:scale(.8);opacity:0}to{transform:none;opacity:1}}
+.guide{text-align:center;align-items:stretch}
+.guide h2{margin:0;font:600 18px var(--font-display)}
+.guide p{margin:0;color:var(--muted);text-align:left;font-size:14px}
+.guide-ic{font-size:44px;line-height:1}
+.dots{display:flex;gap:6px;justify-content:center}.dots i{width:7px;height:7px;border-radius:50%;background:var(--line-2)}.dots i.on{background:var(--pink)}
+.btn.alt{background:var(--surface-2);border:1px solid var(--pink);color:var(--text)}
+.districts .dr{grid-template-columns:minmax(80px,1fr) 1.2fr 56px}
+.districts .dn{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:820px){#exploreBar{margin-left:30px}}

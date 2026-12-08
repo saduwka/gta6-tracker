@@ -63,6 +63,8 @@
 
     <section class="tabpane" id="tab-progress">
       <div id="progressGroups"></div>
+      <h3 class="sec">По районам</h3>
+      <div id="districtBox" class="pg-rows districts"></div>
       <h3 class="sec">Недавно найдено</h3>
       <div id="recent" class="list"></div>
     </section>
@@ -87,6 +89,7 @@
 
   <div class="mapwrap">
     <div id="map"></div>
+    <div class="addmode" id="exploreBar" hidden>🧭 Нажмите, где нашли <button class="chip" id="exploreOff">Выкл</button></div>
     <div class="addmode" id="addMode" hidden>Нажмите на карту, чтобы поставить метку <button class="chip" id="cancelAdd">Отмена</button></div>
   </div>
 </main>
@@ -106,11 +109,22 @@
   </form>
 </div>
 
+<div class="modal" id="pickModal" hidden>
+  <div class="card"><h2>Что вы нашли здесь?</h2><p class="hint">Рядом несколько точек. Выберите категорию.</p><div id="pickList" class="pick"></div><div class="row"><span class="spacer"></span><button class="btn" id="pickCancel">Отмена</button></div></div>
+</div>
+
+<div class="modal" id="achModal" hidden><div class="card ach" id="achBox"></div></div>
+
+<div class="modal" id="guide" hidden><div class="card guide" id="guideBox"></div></div>
+
 <div class="modal" id="gate" hidden><div class="card" id="gateBox"></div></div>
 
 <div class="modal" id="menuModal" hidden>
   <div class="card">
     <h2>Меню</h2>
+    <h2 class="sub">Режим</h2>
+    <label class="switch"><input type="checkbox" id="exploreToggle"><span><b>Режим исследования</b><small>Карта без меток. Нажмите место на карте, где нашли, и увидите достижение.</small></span></label>
+    <button class="btn" id="guideBtn">Как пользоваться</button>
     <h2 class="sub">Резервная копия</h2>
     <p class="hint" id="storageHint">Прогресс сохраняется на сервере автоматически и общий для телефона и компьютера. На всякий случай иногда скачивайте копию.</p>
     <div class="stack">

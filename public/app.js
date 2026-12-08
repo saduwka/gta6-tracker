@@ -65,7 +65,7 @@ const CAT = Object.fromEntries(CATS.map(c => [c.key, c]));
 const PIN_COLORS = ['#ff4f8b', '#ffb547', '#5be39b', '#4cc9f0', '#c77dff', '#ffffff'];
 
 // ---------- state ----------
-const defaults = () => ({ found: {}, notes: {}, hidden: CATS.filter(c => !TRACKED.has(c.group) || c.key === 'event').map(c => c.key), hideFound: false, pins: [], tasks: [], style: 'night', panel: 'normal' });
+const defaults = () => ({ found: {}, notes: {}, hidden: CATS.filter(c => !TRACKED.has(c.group) || c.key === 'event').map(c => c.key), hideFound: false, explore: false, pins: [], tasks: [], style: 'night', panel: 'normal' });
 let S = defaults();
 const LS_KEY = 'gta6-tracker:main';      // local copy, also the offline cache for a signed-in user
 const DIRTY_KEY = 'gta6-tracker:dirty';  // '1' while there are edits the cloud has not seen
@@ -150,7 +150,7 @@ addEventListener('beforeunload', e => { if (dirty) { flush(); e.preventDefault()
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let toastT;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2200); }
+function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms); }
 
 // ---------- map ----------
 const map = L.map('map', { crs: L.CRS.Simple, minZoom: -2, maxZoom: 7, zoomSnap: 0.5, preferCanvas: true, attributionControl: false, zoomControl: true, maxBoundsViscosity: 0.8, doubleClickZoom: false });
@@ -205,7 +205,7 @@ function applyVisibility() {
   }
   for (const loc of LOC) {
     const m = markers[loc.id], lg = layers[loc.k] || layers.other;
-    const want = !(S.hideFound && S.found[loc.id]);
+    const want = S.explore ? !!S.found[loc.id] : !(S.hideFound && S.found[loc.id]);
     const has = lg.hasLayer(m);
     if (want && !has) lg.addLayer(m); else if (!want && has) lg.removeLayer(m);
   }
@@ -237,7 +237,7 @@ function openLoc(id, fly) {
     <div class="row">
       <button class="btn ${f ? 'found' : 'primary'}" data-found="${esc(id)}">${f ? '✓ Найдено' : 'Отметить найденным'}</button>
       <span class="spacer"></span>
-      ${TRACKED.has(c.group) || c.group === 'Other' ? `<button class="btn" data-next="${esc(id)}" title="Ближайшая ненайденная этой категории">Дальше →</button>` : ''}
+      ${!S.explore && (TRACKED.has(c.group) || c.group === 'Other') ? `<button class="btn" data-next="${esc(id)}" title="Ближайшая ненайденная этой категории">Дальше →</button>` : ''}
     </div></div>`;
   const go = () => popup.setLatLng(ll(loc.x, loc.y)).setContent(html).openOn(map);
   if (fly) { map.flyTo(ll(loc.x, loc.y), Math.max(map.getZoom(), 4.5), { duration: .6 }); map.once('moveend', go); } else go();
@@ -259,7 +259,7 @@ function toggleFound(id) {
   save();
   const loc = byId[id];
   markers[id].setStyle(styleFor(loc));
-  if (S.hideFound && S.found[id]) setTimeout(applyVisibility, 600);
+  if (S.explore) applyVisibility(); else if (S.hideFound && S.found[id]) setTimeout(applyVisibility, 600);
   renderStats();
 }
 
@@ -335,6 +335,9 @@ function renderStats() {
       .map(c => `<div class="pg-row" style="--c:${c.color}"><span>${c.icon}</span><span class="bar"><i style="width:${(fc[c.key] || 0) / totals[c.key] * 100}%"></i></span><span>${fc[c.key] || 0} / ${totals[c.key]}</span></div>`).join('');
     return `<div class="pg"><div class="pg-h"><b>${gname}</b><span>${f} / ${t} · ${t ? Math.round(f / t * 100) : 0}%</span></div><div class="bar"><i style="width:${t ? f / t * 100 : 0}%"></i></div><div class="pg-rows">${rows}</div></div>`;
   }).join('');
+  const ar = {};
+  for (const l of LOC) if (isTracked(l)) { const k = l.a || 'Без района', r = ar[k] || (ar[k] = [0, 0]); r[1]++; if (S.found[l.id]) r[0]++; }
+  $('#districtBox').innerHTML = Object.entries(ar).sort((x, y) => (x[0] === 'Без района') - (y[0] === 'Без района') || (y[1][1] - y[1][0]) - (x[1][1] - x[1][0])).map(([n, [f, t]]) => `<div class="pg-row dr"><span class="dn">${esc(n)}</span><span class="bar"><i style="width:${t ? f / t * 100 : 0}%"></i></span><span>${f} / ${t}</span></div>`).join('');
   const recent = Object.entries(S.found).sort((a, b) => b[1] - a[1]).slice(0, 15).filter(([id]) => byId[id]);
   $('#recent').innerHTML = recent.length ? recent.map(([id, ts]) => {
     const l = byId[id], c = CAT[l.k] || CAT.other;
@@ -362,7 +365,7 @@ $('#search').addEventListener('input', e => {
   for (const p of S.pins) if (words.every(w => norm(p.name + ' ' + (p.note || '')).includes(w))) hits.push({ pin: p });
   for (const l of LOC) {
     if (hits.length > 60) break;
-    if (words.every(w => l._s.includes(w))) hits.push({ loc: l });
+    if ((!S.explore || S.found[l.id]) && words.every(w => l._s.includes(w))) hits.push({ loc: l });
   }
   sel = -1;
   box.innerHTML = hits.length ? hits.slice(0, 40).map((h, i) => {
@@ -388,6 +391,87 @@ $('#search').addEventListener('keydown', e => {
 document.addEventListener('click', e => { if (!e.target.closest('.search')) $('#results').hidden = true; });
 document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); $('#search').focus(); } });
 
+// ---------- explore mode ----------
+// The map shows only what you found. Tap where you found something: the nearest unfound point is revealed.
+const isTracked = l => TRACKED.has((CAT[l.k] || CAT.other).group);
+function exploreTap(e) {
+  const R = matchMedia('(pointer:coarse)').matches ? 28 : 20, cand = [];
+  let near = null, nd = Infinity;
+  for (const l of LOC) {
+    if (S.found[l.id] || !isTracked(l)) continue;
+    const p = map.latLngToContainerPoint(ll(l.x, l.y)), d = Math.hypot(p.x - e.containerPoint.x, p.y - e.containerPoint.y);
+    if (d <= R) cand.push({ l, d });
+    if (d < nd) { nd = d; near = l; }
+  }
+  cand.sort((x, y) => x.d - y.d);
+  if (!cand.length) {
+    const left = near && near.a && nd < 160 ? LOC.filter(l => l.a === near.a && !S.found[l.id] && isTracked(l)).length : 0;
+    toast(left ? `Здесь ничего нет. В районе ${near.a} ещё ${left}` : 'Здесь ничего нет', 3200); return;
+  }
+  if (cand.length === 1) return reveal(cand[0].l.id);
+  if (cand.length > 8) { toast('Здесь много точек, приблизьте карту'); map.setZoomAround(e.latlng, Math.min(map.getMaxZoom(), map.getZoom() + 1.5)); return; }
+  $('#pickList').innerHTML = cand.map((c, i) => { const k = CAT[c.l.k] || CAT.other; return `<button class="res" data-pick="${esc(c.l.id)}"><span class="em">${k.icon}</span><span class="t"><b>${esc(k.name)}</b><span>${i ? 'чуть дальше' : 'ближе всего'}</span></span></button>`; }).join('');
+  $('#pickModal').hidden = false;
+}
+$('#pickList').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) { $('#pickModal').hidden = true; reveal(b.dataset.pick); } });
+$('#pickCancel').onclick = () => $('#pickModal').hidden = true;
+function reveal(id) {
+  $('#toast').hidden = true;
+  const l = byId[id], c = CAT[l.k] || CAT.other;
+  toggleFound(id);
+  if (S.hidden.includes(l.k)) { S.hidden = S.hidden.filter(k => k !== l.k); save(); applyVisibility(); renderGroups(); }
+  const fc = counts()[l.k] || 0, tot = totals[l.k] || 0;
+  $('#achBox').style.setProperty('--c', c.color);
+  $('#achBox').innerHTML = `<div class="ach-badge">${c.icon}</div>
+    <div class="ach-kicker">Найдено</div>
+    <h2>${esc(l.n || c.name)}</h2>
+    <div class="meta">${esc([c.name, l.a].filter(Boolean).join(' · '))}</div>
+    ${l.d ? `<p>${esc(l.d)}</p>` : ''}
+    ${l.s ? `<img loading="lazy" alt="Скриншот места" src="${TILE_BASE}/${esc(l.s)}" onerror="this.remove()">` : ''}
+    <div class="ach-prog"><span class="bar"><i style="width:${tot ? fc / tot * 100 : 0}%"></i></span><span>${esc(c.name)}: ${fc} / ${tot}${fc === tot ? ' · категория собрана' : ''}</span></div>
+    <div class="row"><button class="btn" id="achUndo" data-undo="${esc(id)}">Это не то</button><span class="spacer"></span><button class="btn primary" id="achOk">Круто</button></div>`;
+  const m = $('#achModal'); m.hidden = false; m.classList.remove('pop'); void m.offsetWidth; m.classList.add('pop');
+  if (navigator.vibrate) try { navigator.vibrate(30); } catch {}
+}
+$('#achModal').addEventListener('click', e => {
+  if (e.target.closest('#achOk') || e.target === $('#achModal')) { $('#achModal').hidden = true; return; }
+  const u = e.target.closest('[data-undo]'); if (u) { toggleFound(u.dataset.undo); $('#achModal').hidden = true; toast('Отметка снята'); }
+});
+function syncExploreUi() {
+  $('#exploreBar').hidden = !S.explore || adding;
+  $('#exploreToggle').checked = !!S.explore;
+  document.body.classList.toggle('explore', !!S.explore);
+}
+function setExplore(on) { S.explore = !!on; save(); applyVisibility(); syncExploreUi(); renderStats(); }
+$('#exploreToggle').onchange = e => { setExplore(e.target.checked); if (e.target.checked) toast('Режим исследования включён'); };
+$('#exploreOff').onclick = () => setExplore(false);
+
+// ---------- guide ----------
+const GUIDE_KEY = 'gta6-tracker:guide';
+const GUIDE = [
+  ['🗺️', 'Добро пожаловать в Sadu', 'Здесь вы отмечаете, что нашли в GTA 6: коллекции, активности и криминальные точки. Всё сохраняется, а если войти по имени и паролю, то и на всех ваших устройствах. Режим можно сменить в любой момент в меню.'],
+  ['📍', 'Обычный режим', 'Все метки видны на карте. Нажмите метку, прочитайте описание и нажмите «Отметить найденным». Поиск и кнопка «Дальше →» подскажут, куда ехать.'],
+  ['🧭', 'Режим исследования', 'Карта без меток и без спойлеров. Играйте, а когда что-то нашли, нажмите это место на карте. Приложение узнает точку и покажет достижение. Если рядом несколько точек, выберите категорию. Ошиблись, нажмите «Это не то». В «Прогрессе» видно, сколько осталось в каждом районе.'],
+  ['👥', 'Аккаунт и друзья', 'Войдите по имени и паролю: аккаунт создастся сам. Во вкладке «Друзья» виден общий рейтинг, имя, процент и счётчики по категориям. Заметки, свои метки и задачи остаются только вашими.'],
+  ['🎮', 'Как будете играть?', ''],
+];
+let gStep = 0, gAfter = null;
+function renderGuide() {
+  const [ic, h, p] = GUIDE[gStep], last = gStep === GUIDE.length - 1;
+  $('#guideBox').innerHTML = `<div class="guide-ic">${ic}</div><h2>${h}</h2>${p ? `<p>${p}</p>` : ''}
+    <div class="dots">${GUIDE.map((_, i) => `<i class="${i === gStep ? 'on' : ''}"></i>`).join('')}</div>
+    ${last ? `<div class="stack"><button class="btn primary" data-gmode="0">Обычный: все метки на карте</button><button class="btn alt" data-gmode="1">Исследование: нажимаю, где нашёл</button></div>`
+      : `<div class="row">${gStep ? '<button class="btn" data-gstep="-1">Назад</button>' : '<button class="btn" data-gstep="skip">Пропустить</button>'}<span class="spacer"></span><button class="btn primary" data-gstep="1">Дальше</button></div>`}`;
+}
+function openGuide(after) { gStep = 0; gAfter = after || null; renderGuide(); $('#guide').hidden = false; }
+function closeGuide() { $('#guide').hidden = true; store.set(GUIDE_KEY, '1'); const f = gAfter; gAfter = null; if (f) f(); }
+$('#guide').addEventListener('click', e => {
+  const s = e.target.closest('[data-gstep]'), m = e.target.closest('[data-gmode]');
+  if (s) { if (s.dataset.gstep === 'skip') return closeGuide(); gStep = Math.max(0, Math.min(GUIDE.length - 1, gStep + +s.dataset.gstep)); renderGuide(); }
+  else if (m) { setExplore(m.dataset.gmode === '1'); closeGuide(); }
+});
+$('#guideBtn').onclick = () => { $('#menuModal').hidden = true; openGuide(); };
+
 // ---------- custom pins ----------
 const pinLayer = L.layerGroup().addTo(map);
 const pinMarkers = {};
@@ -397,12 +481,12 @@ $('#pinColors').onclick = e => { const b = e.target.closest('[data-color]'); if 
 const markColor = () => document.querySelectorAll('#pinColors button').forEach(b => b.classList.toggle('sel', b.dataset.color === pinColor));
 
 function setAdding(on) {
-  adding = on; $('#addMode').hidden = !on; document.querySelector('.mapwrap').classList.toggle('adding', on);
+  adding = on; $('#addMode').hidden = !on; if (typeof syncExploreUi === 'function') syncExploreUi(); document.querySelector('.mapwrap').classList.toggle('adding', on);
   if (on) collapseOnMobile();
 }
 $('#addPinBtn').onclick = () => setAdding(!adding);
 $('#cancelAdd').onclick = () => setAdding(false);
-map.on('click', e => { if (adding) placePinAt(e.latlng); });
+map.on('click', e => { if (adding) placePinAt(e.latlng); else if (S.explore) exploreTap(e); });
 function placePinAt(latlng) {
   setAdding(false);
   pendingLatLng = latlng; editing = null;
@@ -706,7 +790,7 @@ if (window.ResizeObserver) new ResizeObserver(fitHeader).observe(document.queryS
 if (mq.matches) setPanel(S.panel || 'normal');
 
 function refreshAll() {
-  $('#hideFound').checked = S.hideFound; setTiles();
+  $('#hideFound').checked = S.hideFound; setTiles(); syncExploreUi();
   for (const l of LOC) markers[l.id].setStyle(styleFor(l));
   applyVisibility(); renderStats(); renderPins(); renderTasks();
 }
@@ -714,10 +798,10 @@ function refreshAll() {
 // ---------- boot ----------
 fitHeader();
 map.setView(ll(512, 512), 1);
-showGate();
+if (store.get(GUIDE_KEY)) showGate(); else openGuide(showGate);
 const bootDone = Promise.all([loadState(), fetch('data/locations.min.json').then(r => r.json())]).then(([, rows]) => {
   $('#hideFound').checked = S.hideFound; setTiles(); if (mq.matches) setPanel(S.panel || 'normal');
-  renderPins(); renderTasks();
+  renderPins(); renderTasks(); syncExploreUi();
   return rows;
 }).then(rows => {
   LOC = rows.map(([id, k, x, y, n, t, a, d, s]) => {
