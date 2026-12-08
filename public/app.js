@@ -173,7 +173,7 @@ const ll = (x, y) => [-y, x];
 
 const layers = {};  // kind -> layerGroup
 const markers = {}; // id -> circleMarker
-let LOC = [], byId = {}, totals = {};
+let LOC = [], byId = {}, totals = {}, RU = {};
 
 function styleFor(loc) {
   const c = CAT[loc.k] || CAT.other;
@@ -448,7 +448,7 @@ $('#search').addEventListener('input', e => {
   const q = norm(e.target.value.trim());
   const box = $('#results');
   if (q.length < 2) { box.hidden = true; return; }
-  const words = q.split(/\s+/);
+  const words = q.split(/\s+/).map(w => (w.length >= 5 && /[а-я]$/.test(w) ? w.slice(0, -1) : w)); // crude stemming for Russian endings
   hits = [];
   for (const p of S.pins) if (words.every(w => norm(p.name + ' ' + (p.note || '')).includes(w))) hits.push({ pin: p });
   for (const l of LOC) {
@@ -887,14 +887,16 @@ function refreshAll() {
 fitHeader();
 map.setView(ll(512, 512), 1);
 if (store.get(GUIDE_KEY)) showGate(); else openGuide(showGate);
-const bootDone = Promise.all([loadState(), fetch('data/locations.min.json').then(r => r.json())]).then(([, rows]) => {
+const bootDone = Promise.all([loadState(), fetch('data/locations.min.json').then(r => r.json()), fetch('data/ru.json').then(r => r.ok ? r.json() : {}).catch(() => ({}))]).then(([, rows, ru]) => {
+  RU = ru || {};
   $('#hideFound').checked = S.hideFound; setTiles(); if (mq.matches) setPanel(S.panel || 'normal');
   renderPins(); renderTasks(); syncExploreUi();
   return rows;
 }).then(rows => {
   LOC = rows.map(([id, k, x, y, n, t, a, d, s]) => {
     const c = CAT[k] || CAT.other;
-    return { id, k: CAT[k] ? k : 'other', x, y, n, t, a, d, s, _s: norm([n, t, a, c.name, d].join(' ')) };
+    const rt = (RU.t && RU.t[t]) || t, rd = (RU.d && RU.d[d]) || d;
+    return { id, k: CAT[k] ? k : 'other', x, y, n, t: rt, a, d: rd, s, _s: norm([n, t, rt, a, c.name, d, rd].join(' ')) };
   });
   byId = Object.fromEntries(LOC.map(l => [l.id, l]));
   for (const l of LOC) totals[l.k] = (totals[l.k] || 0) + 1;
