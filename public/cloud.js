@@ -1,4 +1,4 @@
-// Supabase client for the tracker: email + password sign-in, per-user progress, public friends stats.
+// Supabase client for the tracker: name + password sign-in (name is mapped to a fake email), per-user progress, public friends stats.
 // Plain fetch against the Auth and REST APIs, no SDK. The key below is a publishable key: safe to ship,
 // access is limited by row level security (see supabase/schema.sql).
 const Cloud = (() => {
@@ -10,8 +10,8 @@ const Cloud = (() => {
   const listeners = [];
 
   const MESSAGES = {
-    invalid_credentials: 'Неверная почта или пароль',
-    user_already_exists: 'Эта почта уже зарегистрирована, войдите',
+    invalid_credentials: 'Неверное имя или пароль',
+    user_already_exists: 'Это имя уже занято или пароль неверный',
     email_address_invalid: 'Укажите настоящую почту',
     weak_password: 'Пароль слишком простой, минимум 6 символов',
     email_not_confirmed: 'Почта не подтверждена: в Supabase включено подтверждение почты',
@@ -65,22 +65,34 @@ const Cloud = (() => {
     return session.access_token;
   }
 
-  const email = e => String(e || '').trim().toLowerCase();
+  const cleanName = n => String(n || '').trim().replace(/\s+/g, ' ');
+  // Supabase wants an email. The name maps to a stable fake address; no mail is ever sent to it.
+  async function nameToEmail(name) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(cleanName(name).toLowerCase()));
+    const hex = Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+    return 'u' + hex.slice(0, 32) + '@example.com';
+  }
 
   return {
     user,
     onChange: f => listeners.push(f),
     async nameTaken(name) { return !!await call('/rest/v1/rpc/username_taken', { method: 'POST', body: { name } }); },
-    // returns { needsConfirm: true } when the project still requires email confirmation
-    async signUp(mail, password, username) {
-      if (await this.nameTaken(username)) throw new CloudError('Это имя уже занято', 409, 'username_taken');
-      const j = await call('/auth/v1/signup', { method: 'POST', body: { email: email(mail), password, data: { username } } });
-      if (j && j.access_token) { setSession(toSession(j)); return {}; }
-      return { needsConfirm: true };
-    },
-    async signIn(mail, password) {
-      const j = await call('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: email(mail), password } });
+    // One form for both: sign in, and if the name is free create the account on the spot.
+    // Returns { created: true } when a new account was made.
+    async enter(name, password) {
+      name = cleanName(name);
+      const mail = await nameToEmail(name);
+      try {
+        setSession(toSession(await call('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: mail, password } })));
+        return { created: false };
+      } catch (e) {
+        if (e.code !== 'invalid_credentials') throw e;
+      }
+      if (await this.nameTaken(name)) throw new CloudError('Неверный пароль для этого имени', 400, 'invalid_credentials');
+      const j = await call('/auth/v1/signup', { method: 'POST', body: { email: mail, password, data: { username: name } } });
+      if (!(j && j.access_token)) throw new CloudError('В Supabase включено подтверждение почты: выключите «Confirm email»', 400, 'email_not_confirmed');
       setSession(toSession(j));
+      return { created: true };
     },
     async signOut() {
       try { await call('/auth/v1/logout', { method: 'POST', auth: true }); } catch {}

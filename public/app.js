@@ -550,7 +550,7 @@ panelEl.addEventListener('mousedown', e => {
 });
 // ---------- account and friends ----------
 const FR_KEY = 'gta6-tracker:friends';
-let friends = null, friendsErr = '', openFriend = null, authMode = 'in', authBusy = false, authMsg = '';
+let friends = null, friendsErr = '', openFriend = null, authBusy = false, authMsg = '';
 try { friends = JSON.parse(store.get(FR_KEY)); } catch {}
 
 function updateStorageHint() {
@@ -570,16 +570,13 @@ function renderFriends() {
   const box = $('#friendsBox'), u = Cloud.user();
   updateStorageHint();
   if (!u) {
-    const up = authMode === 'up';
     box.innerHTML = `<form class="auth" id="authForm" novalidate>
-      <h3>${up ? 'Создать аккаунт' : 'Вход'}</h3>
-      <p class="hint">Прогресс сохранится в аккаунте и будет на всех устройствах. Друзья видят только имя, общий процент и счётчики по категориям. Заметки и свои метки остаются личными.</p>
-      ${up ? '<input name="username" placeholder="Имя в списке друзей" maxlength="24" autocomplete="nickname" autocapitalize="off">' : ''}
-      <input name="email" type="email" placeholder="Почта" autocomplete="${up ? 'email' : 'username'}" autocapitalize="off" inputmode="email">
-      <input name="password" type="password" placeholder="Пароль${up ? ' (от 6 символов)' : ''}" autocomplete="${up ? 'new-password' : 'current-password'}">
+      <h3>Вход</h3>
+      <p class="hint">Введите имя и пароль. Если такого имени ещё нет, аккаунт создастся сам. Прогресс будет на всех устройствах. Друзья видят имя, общий процент и счётчики по категориям, заметки и свои метки остаются личными.</p>
+      <input name="username" placeholder="Имя" maxlength="24" autocomplete="username" autocapitalize="off">
+      <input name="password" type="password" placeholder="Пароль (от 6 символов)" autocomplete="current-password">
       <div class="auth-msg" id="authMsg" role="alert">${esc(authMsg)}</div>
-      <button class="btn primary" type="submit">${up ? 'Зарегистрироваться' : 'Войти'}</button>
-      <button class="link" type="button" id="authSwitch">${up ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Создать'}</button>
+      <button class="btn primary" type="submit">Войти</button>
     </form>`;
     return;
   }
@@ -595,7 +592,7 @@ function renderFriends() {
         ${open ? friendDetail(f) : ''}
       </div></div>`;
   }).join('');
-  box.innerHTML = `<div class="me-row"><div><b>${esc(u.username || u.email)}</b><span>${esc(u.email)}</span></div><button class="chip" id="logoutBtn">Выйти</button></div>
+  box.innerHTML = `<div class="me-row"><div><b>${esc(u.username)}</b><span>Вы в аккаунте</span></div><button class="chip" id="logoutBtn">Выйти</button></div>
     <div class="fr-head"><h3 class="sec">Друзья${list.length ? ' · ' + list.length : ''}</h3><button class="chip" id="frRefresh">Обновить</button></div>
     ${friendsErr ? `<div class="auth-msg">${esc(friendsErr)}</div>` : ''}
     <div class="fr-list">${rows || (friendsErr ? '' : '<div class="empty">Загружаю…</div>')}</div>
@@ -629,21 +626,18 @@ async function signOutFlow() {
 }
 $('#friendsBox').addEventListener('submit', async e => {
   e.preventDefault(); if (authBusy) return;
-  const f = new FormData(e.target), mail = (f.get('email') || '').trim(), pw = f.get('password') || '', name = (f.get('username') || '').trim().replace(/\s+/g, ' ');
-  const up = authMode === 'up';
+  const f = new FormData(e.target), pw = f.get('password') || '', name = (f.get('username') || '').trim().replace(/\s+/g, ' ');
   const btn = e.target.querySelector('button[type=submit]'), label = btn.textContent;
   const fail = m => { authMsg = m; $('#authMsg').textContent = m; };
   const busy = on => { authBusy = on; btn.disabled = on; btn.textContent = on ? 'Подождите…' : label; };
   fail('');
-  if (up && name.length < 2) return fail('Имя: от 2 до 24 символов');
-  if (!/^\S+@\S+\.\S+$/.test(mail)) return fail('Укажите почту');
+  if (name.length < 2) return fail('Имя: от 2 до 24 символов');
   if (pw.length < 6) return fail('Пароль: минимум 6 символов');
   busy(true);
   try {
-    if (up) { const r = await Cloud.signUp(mail, pw, name); if (r.needsConfirm) { busy(false); return fail('Аккаунт создан, но Supabase просит подтвердить почту: письмо отправлено. Отключите «Confirm email» в настройках проекта.'); } }
-    else await Cloud.signIn(mail, pw);
-    await adoptAfterLogin(); setSync('ok'); authMsg = ''; authMode = 'in'; busy(false);
-    renderFriends(); await loadFriends(); toast(up ? 'Аккаунт создан' : 'Вы вошли');
+    const r = await Cloud.enter(name, pw);
+    await adoptAfterLogin(); setSync('ok'); authMsg = ''; busy(false);
+    renderFriends(); await loadFriends(); toast(r.created ? 'Аккаунт создан' : 'Вы вошли');
   } catch (err) {
     busy(false);
     if (Cloud.user()) { setSync('error'); renderFriends(); toast(err.message); } else fail(err.message);
@@ -651,8 +645,7 @@ $('#friendsBox').addEventListener('submit', async e => {
 });
 $('#friendsBox').addEventListener('click', async e => {
   const t = e.target;
-  if (t.closest('#authSwitch')) { authMode = authMode === 'in' ? 'up' : 'in'; authMsg = ''; renderFriends(); }
-  else if (t.closest('#logoutBtn')) signOutFlow();
+  if (t.closest('#logoutBtn')) signOutFlow();
   else if (t.closest('#frRefresh')) { friendsErr = ''; loadFriends(); }
   else if (t.closest('#deleteAcc')) {
     if (confirm('Удалить аккаунт, весь сохранённый прогресс и запись в списке друзей? Это нельзя отменить.') && confirm('Точно удалить?')) {
